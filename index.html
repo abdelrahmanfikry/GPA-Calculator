@@ -6,19 +6,19 @@
     <title>Advanced GPA Calculator</title>
     <style>
         :root {
-            --primary: #4f8cff;
-            --primary-light: #7ecbff;
-            --primary-dark: #1a237e;
-            --accent: #ffb74d;
-            --background: #f4faff;
+            --primary: #2563eb;
+            --primary-light: #60a5fa;
+            --primary-dark: #1e3a8a;
+            --accent: #24e2fb;
+            --background: #f3f6fb;
             --surface: #fff;
             --surface-dark: #232a3b;
             --text: #232a3b;
             --text-light: #fff;
-            --success: #43d39e;
-            --danger: #ff5252;
-            --warning: #ffd600;
-            --shadow: 0 6px 32px #4f8cff1a, 0 1.5px 8px #0001;
+            --success: #22c55e;
+            --danger: #ef4444;
+            --warning: #facc15;
+            --shadow: 0 6px 32px #2563eb1a, 0 1.5px 8px #0001;
             --radius: 20px;
         }
         
@@ -30,7 +30,7 @@
         }
         
         body, html {
-            background: linear-gradient(120deg, #e3f0ff 0%, #f4faff 100%);
+            background: linear-gradient(120deg, #e0e7ef 0%, var(--background) 100%);
             color: var(--text);
             min-height: 100vh;
             transition: background 0.3s, color 0.3s;
@@ -43,7 +43,7 @@
             background: var(--surface);
             border-radius: var(--radius);
             box-shadow: var(--shadow);
-            border: 2px solid #e3f0ff;
+            border: 2px solid #e0e7ef;
             margin-top: 36px;
             transition: background 0.3s, color 0.3s;
         }
@@ -52,10 +52,10 @@
             text-align: center;
             margin-bottom: 36px;
             padding: 38px 0 22px 0;
-            background: linear-gradient(90deg, var(--primary) 0%, var(--primary-light) 100%);
+            background: linear-gradient(90deg, var(--primary) 0%, var(--primary-light) 100%) !important;
             border-radius: var(--radius);
             box-shadow: 0 4px 24px #3a466822;
-            color: var(--text-light);
+            color: var(--text-light) !important;
             transition: background 0.3s, color 0.3s;
         }
         
@@ -88,8 +88,8 @@
             background: var(--surface);
             padding: 28px 22px 22px 22px;
             border-radius: 16px;
-            box-shadow: 0 2px 16px #3a466811;
-            border: 1.5px solid #e0e7ff;
+            box-shadow: 0 2px 16px #2563eb11;
+            border: 1.5px solid #e0e7ef;
             margin-bottom: 24px;
             transition: background 0.3s, color 0.3s;
         }
@@ -141,13 +141,14 @@
             font-size: 1.08rem;
             transition: all 0.3s cubic-bezier(.4,2,.3,1);
             box-shadow: 0 2px 8px #4f8cff22;
-            background: var(--primary);
+            background: linear-gradient(90deg, var(--primary) 0%, var(--primary-light) 100%);
             color: #fff;
         }
         
         .btn:hover {
             background: var(--accent);
             color: var(--primary-dark);
+            box-shadow: 0 4px 16px #fbbf2444;
         }
         
         .btn-danger {
@@ -177,8 +178,8 @@
             padding: 24px 10px;
             margin-top: 20px;
             border-radius: 10px;
-            background: linear-gradient(120deg, #e3f0ff 60%, #f8fafc 100%);
-            border: 2px solid #7ecbff;
+            background: linear-gradient(120deg, #e0e7ef 60%, #f3f6fb 100%);
+            border: 2px solid #60a5fa;
             box-shadow: 0 2px 12px #4f8cff22;
             color: var(--primary-dark);
             transition: background 0.3s, color 0.3s;
@@ -655,6 +656,38 @@
         .result-action-btn:hover {
             background: #4fc3f7;
             color: #fff;
+        }
+        
+        /* زر تصدير جميع النتائج - تصميم عادي */
+        #exportAllResultsPDF {
+            background: #ff6b6b !important;
+            color: #fff !important;
+            border: none !important;
+            font-weight: bold !important;
+            border-radius: 8px !important;
+            padding: 8px 16px !important;
+            font-size: 1rem !important;
+            transition: background 0.3s ease !important;
+        }
+        #exportAllResultsPDF:hover {
+            background: #ee5a24 !important;
+            color: #fff !important;
+        }
+        
+        /* زر تطبيق جميع النتائج - تصميم عادي */
+        #applyAllResults {
+            background: #8b5cf6 !important;
+            color: #fff !important;
+            border: none !important;
+            font-weight: bold !important;
+            border-radius: 8px !important;
+            padding: 8px 16px !important;
+            font-size: 1rem !important;
+            transition: background 0.3s ease !important;
+        }
+        #applyAllResults:hover {
+            background: #7c3aed !important;
+            color: #fff !important;
         }
         .mini-login-btn {
             background: #28a745 !important;
@@ -1624,12 +1657,20 @@
           transform: translateY(-1px) !important;
           color: #fff !important;
         }
+        .btn-restore {
+          background: linear-gradient(90deg,#B33791) !important;
+          color: #fff !important;
+          border: none;
+        }
+        
     </style>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf-arabic/dist/jspdf-arabic.min.js"></script>
     <script>
       // إعدادات مشروعك من Firebase
       const firebaseConfig = {
@@ -1696,6 +1737,7 @@
                     <p style="margin-bottom:8px;font-size:1.12rem;">Your GPA is:</p>
                     <div class="gpa-value" id="gpaValue" style="font-size:2.7rem;margin:0 0 10px 0;font-weight:bold;letter-spacing:1.5px;">0.00</div>
                     <div class="grade-comment" id="gradeComment" style="font-size:1.18rem;padding:12px 4px;margin:0;border-radius:8px;">Add courses then click "Calculate GPA"</div>
+                    <div class="gpa-percentage" id="gpaPercentage" style="font-size:1.3rem;margin:8px 0 0 0;color:#166088;font-weight:500;">Percentage: 0.00%</div>
                 </div>
                 <div class="input-mode">
                     <input type="radio" id="gradeMode" name="inputMode" value="grade" checked>
@@ -1703,6 +1745,9 @@
                     <br>
                     <input type="radio" id="numberMode" name="inputMode" value="number">
                     <label for="numberMode">Numeric Grades (4.00, 3.75, etc.)</label>
+                    <br>
+                    <input type="radio" id="rawMode" name="inputMode" value="raw">
+                    <label for="rawMode">Raw Score (e.g. 200/250)</label>
                 </div>
                 
                 <div class="course-inputs" id="courseInputs">
@@ -1715,7 +1760,7 @@
                     <button class="btn btn-danger" id="resetCourses">Reset</button>
                     <button class="btn btn-info" id="exportPDF">Export as PDF</button>
                     <button class="btn btn-success" id="saveResult">Save My GPA</button>
-                    <button class="btn btn-info" id="fetchResults">Restore GPA</button>
+                    <button class="btn btn-info btn-restore" id="fetchResults">Restore GPA</button>
                    
                     <span class="note">Login is required to save or retrieve your results.</span>
                       
@@ -1858,12 +1903,12 @@
             };
             */
             // DOM elements
-            const courseInputs = document.getElementById('courseInputs');
+            window.courseInputs = document.getElementById('courseInputs');
             const addCourseBtn = document.getElementById('addCourse');
             const resetCoursesBtn = document.getElementById('resetCourses');
-            const gpaValue = document.getElementById('gpaValue');
-            const gradeComment = document.getElementById('gradeComment');
-            const gradeMode = document.getElementById('gradeMode');
+            window.gpaValue = document.getElementById('gpaValue');
+            window.gradeComment = document.getElementById('gradeComment');
+            window.gradeMode = document.getElementById('gradeMode');
             const numberMode = document.getElementById('numberMode');
             
             // عناصر الأزرار
@@ -2123,7 +2168,7 @@
             }
             
             // Functions
-            async function calculateGPA() {
+            window.calculateGPA = async function() {
                 await loadGradeScale(); // تأكد من تحميل سلم الدرجات
                 if (Object.keys(gradePoints).length === 0) {
                     gradePoints = {
@@ -2153,22 +2198,40 @@
                         creditsInput.style.borderColor = '#ddd';
                     }
                     let gradePoint;
-                    if(gradeMode.checked) {
-                        const grade = row.querySelector('.course-grade').value;
-                        gradePoint = gradePoints[grade];
-                        if (typeof gradePoint !== 'number' || isNaN(gradePoint)) {
-                            gradePoint = 0;
-                        }
+                    if (row.querySelector('.course-raw-score')) {
+                      // Raw mode
+                      let rawScore = parseFloat(row.querySelector('.course-raw-score').value);
+                      let rawTotal = parseFloat(row.querySelector('.course-raw-total').value);
+                      if (isNaN(rawScore) || isNaN(rawTotal) || rawTotal <= 0) {
+                        row.querySelector('.course-raw-score').style.borderColor = 'red';
+                        row.querySelector('.course-raw-total').style.borderColor = 'red';
+                        hasInvalidInput = true;
+                        return;
+                      } else {
+                        row.querySelector('.course-raw-score').style.borderColor = '#ddd';
+                        row.querySelector('.course-raw-total').style.borderColor = '#ddd';
+                      }
+                      let percent = (rawScore / rawTotal) * 100;
+                      gradePoint = (percent / 100) * 4.0;
+                      // Update the UI with the converted GPA
+                      const gpaSpan = row.querySelector('.raw-to-gpa');
+                      if (gpaSpan) gpaSpan.textContent = `GPA: ${gradePoint.toFixed(2)}`;
+                    } else if (gradeMode.checked) {
+                      const grade = row.querySelector('.course-grade').value;
+                      gradePoint = gradePoints[grade];
+                      if (typeof gradePoint !== 'number' || isNaN(gradePoint)) {
+                        gradePoint = 0;
+                      }
                     } else {
-                        const gradeInput = row.querySelector('.course-grade');
-                        gradePoint = parseFloat(gradeInput.value);
-                        if (isNaN(gradePoint) || gradePoint < 0 || gradePoint > 4) {
-                            gradeInput.style.borderColor = 'red';
-                            hasInvalidInput = true;
-                            return;
-                        } else {
-                            gradeInput.style.borderColor = '#ddd';
-                        }
+                      const gradeInput = row.querySelector('.course-grade');
+                      gradePoint = parseFloat(gradeInput.value);
+                      if (isNaN(gradePoint) || gradePoint < 0 || gradePoint > 4) {
+                        gradeInput.style.borderColor = 'red';
+                        hasInvalidInput = true;
+                        return;
+                      } else {
+                        gradeInput.style.borderColor = '#ddd';
+                      }
                     }
                     totalGradePoints += gradePoint * credits;
                     totalCredits += credits;
@@ -2187,6 +2250,9 @@
                 const gpa = totalGradePoints / totalCredits;
                 const roundedGPA = gpa.toFixed(2);
                 gpaValue.textContent = roundedGPA;
+                // Calculate percentage
+                const percentage = ((gpa / 4.0) * 100).toFixed(2);
+                document.getElementById('gpaPercentage').textContent = `Percentage: ${percentage}%`;
                 if (gpa >= 3.75) {
                     gradeComment.textContent = 'Excellent! Great job!';
                     gradeComment.className = 'grade-comment excellent';
@@ -2202,14 +2268,16 @@
                 }
             }
             // ... existing code ...
-            async function triggerAutoGPA() {
+            window.triggerAutoGPA = async function() {
                 await calculateGPA();
             }
             // دالة موحدة لإنشاء صف مادة (للاستخدام في الإضافة أو الاسترجاع)
-            function createCourseRow({ name = '', grade = '', credits = 3 } = {}, mode = null) {
+            window.createCourseRow = function({ name = '', grade = '', credits = 3, rawScore = '', rawTotal = '' } = {}, mode = null) {
               const courseRow = document.createElement('div');
               courseRow.className = 'course-row';
               const useGradeMode = mode !== null ? mode : gradeMode.checked;
+              const useNumberMode = mode !== null ? mode === numberMode : numberMode.checked;
+              const useRawMode = mode !== null ? mode === rawMode : document.getElementById('rawMode').checked;
               if (useGradeMode) {
                 const grades = [
                   ...gradeOrder.filter(g => g in gradePoints),
@@ -2230,7 +2298,7 @@
                   </div>
                   <button class="delete-course-btn remove-course">×</button>
                 `;
-              } else {
+              } else if (useNumberMode) {
                 courseRow.innerHTML = `
                   <input type="text" placeholder="Course Name" class="course-name" value="${name}">
                   <input type="number" placeholder="Grade Value (e.g. 3.75)" class="course-grade" min="0" max="4" step="0.01" value="${grade}">
@@ -2238,6 +2306,19 @@
                     <input type="number" placeholder="Credit Hours" class="course-credits" min="0.5" max="10" step="0.5" value="${credits}" style="padding-right:65px;width:120px;">
                     <span class="credit-hour-label" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:0.98rem;color:#166088;pointer-events:none;">credit hour</span>
                   </div>
+                  <button class="delete-course-btn remove-course">×</button>
+                `;
+              } else if (useRawMode) {
+                courseRow.innerHTML = `
+                  <input type="text" placeholder="Course Name" class="course-name" value="${name}">
+                  <input type="number" placeholder="Score" class="course-raw-score" min="0" step="0.01" value="${rawScore}">
+                  <span style="margin:0 4px;">/</span>
+                  <input type="number" placeholder="Total" class="course-raw-total" min="1" step="0.01" value="${rawTotal}">
+                  <div class="credit-hour-wrapper" style="position:relative;display:inline-block;width:120px;">
+                    <input type="number" placeholder="Credit Hours" class="course-credits" min="0.5" max="10" step="0.5" value="${credits}" style="padding-right:65px;width:120px;">
+                    <span class="credit-hour-label" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:0.98rem;color:#166088;pointer-events:none;">credit hour</span>
+                  </div>
+                  <span class="raw-to-gpa" style="margin-left:8px;color:#166088;font-size:0.98rem;"></span>
                   <button class="delete-course-btn remove-course">×</button>
                 `;
               }
@@ -2251,16 +2332,39 @@
               return courseRow;
             }
             // دالة موحدة لاستخراج بيانات المواد من الصفحة
-            function extractCoursesFromDOM() {
+            window.extractCoursesFromDOM = function() {
               const courseRows = document.querySelectorAll('.course-row');
               const courses = [];
               courseRows.forEach(row => {
                 const name = row.querySelector('.course-name').value || 'Unnamed Course';
-                let grade = row.querySelector('.course-grade').value;
-                let credits = row.querySelector('.course-credits').value;
-                if (!isNaN(grade) && grade !== '') grade = parseFloat(grade);
-                if (!isNaN(credits) && credits !== '') credits = parseFloat(credits);
-                courses.push({ name, grade, credits });
+                if (row.querySelector('.course-raw-score')) {
+                  // Raw mode
+                  let rawScore = parseFloat(row.querySelector('.course-raw-score').value);
+                  let rawTotal = parseFloat(row.querySelector('.course-raw-total').value);
+                  let credits = parseFloat(row.querySelector('.course-credits').value);
+                  if (!isNaN(rawScore) && !isNaN(rawTotal) && rawTotal > 0 && !isNaN(credits)) {
+                    let percent = (rawScore / rawTotal) * 100;
+                    let gpa = (percent / 100) * 4.0;
+                    // Update the UI with the converted GPA
+                    const gpaSpan = row.querySelector('.raw-to-gpa');
+                    if (gpaSpan) gpaSpan.textContent = `GPA: ${gpa.toFixed(2)}`;
+                    courses.push({ name, grade: gpa, credits, rawScore, rawTotal });
+                  } else {
+                    // Invalid input, show warning
+                    const gpaSpan = row.querySelector('.raw-to-gpa');
+                    if (gpaSpan) gpaSpan.textContent = '';
+                  }
+                } else if (row.querySelector('select.course-grade')) {
+                  // Grade mode
+                  let grade = row.querySelector('.course-grade').value;
+                  let credits = parseFloat(row.querySelector('.course-credits').value);
+                  courses.push({ name, grade, credits });
+                } else if (row.querySelector('input.course-grade')) {
+                  // Number mode
+                  let grade = parseFloat(row.querySelector('.course-grade').value);
+                  let credits = parseFloat(row.querySelector('.course-credits').value);
+                  courses.push({ name, grade, credits });
+                }
               });
               return courses;
             }
@@ -2273,8 +2377,12 @@
             async function switchInputMode() {
               const currentCourses = extractCoursesFromDOM();
               courseInputs.innerHTML = '';
+              let mode = null;
+              if (gradeMode.checked) mode = gradeMode;
+              else if (numberMode.checked) mode = numberMode;
+              else if (document.getElementById('rawMode').checked) mode = document.getElementById('rawMode');
               currentCourses.forEach(c => {
-                courseInputs.appendChild(createCourseRow(c));
+                courseInputs.appendChild(createCourseRow(c, mode));
               });
               await triggerAutoGPA();
             }
@@ -2282,6 +2390,7 @@
             async function resetCourses() {
               courseInputs.innerHTML = '';
               gpaValue.textContent = '0.00';
+              document.getElementById('gpaPercentage').textContent = 'Percentage: 0.00%';
               gradeComment.textContent = 'Add courses then click "Calculate GPA"';
               gradeComment.className = 'grade-comment';
               await triggerAutoGPA();
@@ -2312,9 +2421,20 @@
                 doc.setTextColor(0, 0, 0);
                 doc.text(`Your GPA: ${gpaValue.textContent}`, 105, 40, { align: 'center' });
                 
+                // Add percentage
+                const maxGradePDF = getMaxGradeValue();
+                const percentage = ((parseFloat(gpaValue.textContent) / maxGradePDF) * 100).toFixed(2);
+                doc.text(`Percentage: ${percentage}%`, 105, 48, { align: 'center' });
+                
                 // Add grade comment
                 doc.setFontSize(12);
-                doc.text(gradeComment.textContent, 105, 50, { align: 'center' });
+                if (/[\u0600-\u06FF]/.test(gradeComment.textContent)) {
+                  doc.setFont('Amiri');
+                  doc.text(reverseArabic(gradeComment.textContent), 200, 56, { align: 'right' });
+                  doc.setFont('helvetica');
+                } else {
+                  doc.text(gradeComment.textContent, 105, 56, { align: 'center' });
+                }
                 
                 // Prepare course data for table
                 const courseRows = document.querySelectorAll('.course-row');
@@ -2322,21 +2442,29 @@
                 
                 courseRows.forEach(row => {
                     const name = row.querySelector('.course-name').value || 'Unnamed Course';
-                    let grade = row.querySelector('.course-grade').value;
-                    let credits = row.querySelector('.course-credits').value;
-                    // حفظ القيم الرقمية كأرقام
-                    if (!isNaN(grade) && grade !== '') grade = parseFloat(grade);
-                    if (!isNaN(credits) && credits !== '') credits = parseFloat(credits);
+                    let grade = '';
+                    if (row.querySelector('.course-raw-score')) {
+                      let rawScore = row.querySelector('.course-raw-score').value;
+                      let rawTotal = row.querySelector('.course-raw-total').value;
+                      if (rawScore !== '' && rawTotal !== '') {
+                        grade = `${rawScore}/${rawTotal}`;
+                      } else {
+                        grade = '';
+                      }
+                    } else if (row.querySelector('select.course-grade')) {
+                      grade = row.querySelector('.course-grade').value;
+                    } else if (row.querySelector('input.course-grade')) {
+                      grade = row.querySelector('.course-grade').value;
+                    }
                     courseData.push([
                         name,
-                        grade,
-                        credits
+                        grade
                     ]);
                 });
                 
                 // Add course table
                 doc.autoTable({
-                    head: [['Course Name', 'Grade', 'Credit Hours']],
+                    head: [['Course Name', 'Grade']],
                     body: courseData,
                     startY: 60,
                     theme: 'grid',
@@ -2393,7 +2521,8 @@
                 if (docSnap.exists && Array.isArray(docSnap.data().allResults)) {
                   allResults = docSnap.data().allResults;
                 }
-                allResults.push({ gpa, date, note, courses });
+                const percentage = ((parseFloat(gpa) / 4.0) * 100).toFixed(2);
+                allResults.push({ gpa, percentage, date, note, courses });
                 await docRef.set({ uid: user.uid, email: user.email, allResults }, { merge: true });
                 const resultsCol = firebase.firestore().collection("results");
                 const q = await resultsCol.where("email", "==", user.email).get();
@@ -2424,41 +2553,52 @@
                 }
                 const allResults = docSnap.data().allResults;
                 let html = '<div style="text-align:left;margin-bottom:10px;"><button class="result-action-btn" id="exportAllResultsPDF">تصدير كل النتائج PDF</button></div>';
+                html += '<div style="text-align:left;margin-bottom:10px;"><button class="result-action-btn" id="applyAllResults" style="background:#8b5cf6;color:#fff;">تطبيق كل النتائج معاً</button></div>';
                 html += '<h3 style="color:#166088;">نتائجك المحفوظة</h3>';
                 allResults.forEach((d, idx) => {
                   html += `<div style="margin-bottom:18px; padding:10px 0; border-bottom:1px solid #ddd;">
-                    <b>GPA:</b> ${d.gpa} &nbsp; | &nbsp; <b>التاريخ:</b> <span style='color:#888'>${d.date}</span>`;
+                    <b>GPA:</b> ${d.gpa} &nbsp; <b>Percentage:</b> ${d.percentage || ((parseFloat(d.gpa)/4.0)*100).toFixed(2)}% &nbsp; | &nbsp; <b>التاريخ:</b> <span style='color:#888'>${d.date}</span>`;
                   if (d.note) {
                     html += ` &nbsp; | &nbsp; <b>ملاحظة/ترم:</b> <span style='color:#166088'>${d.note}</span>`;
                   }
                   html += `<button class='result-action-btn' onclick='window.exportSingleResultAsPDF(${idx})'>تصدير PDF</button>`;
                   html += `<button class='result-action-btn' style='color:#fff;background:#dc3545;' onclick='window.deleteResult(${idx})'>حذف</button>`;
                   html += `<button class='result-action-btn' onclick='window.openEditResult(${idx})'>تعديل</button>`;
-                  html += `<button class='result-action-btn' style='background:#28a745;color:#fff;' onclick='window.applyResult(${idx})'>تطبيق</button>`;
+                  html += `<button class='result-action-btn' style='background:#28a745;color:#fff;' onclick='window.applySingleResult(${idx})'>تطبيق</button>`;
                   html += `<table class='result-courses-table' style="color:#232a3b;font-size:1.08rem;background:#fff;">
-                      <thead><tr><th style="color:#166088;background:#e0e7ff;">اسم المادة</th><th style="color:#166088;background:#e0e7ff;">الدرجة</th><th style="color:#166088;background:#e0e7ff;">الساعات</th></tr></thead><tbody>`;
+                      <thead><tr><th style="color:#166088;background:#e0e7ff;">اسم المادة</th><th style="color:#166088;background:#e0e7ff;">الدرجة</th></tr></thead><tbody>`;
                   (d.courses || []).forEach(c => {
-                    html += `<tr><td style="color:#232a3b;">${c.name}</td><td style="color:#232a3b;">${c.grade}</td><td style="color:#232a3b;">${c.credits}</td></tr>`;
+                    let gradeDisplay = '';
+                    if (c.rawScore !== undefined && c.rawTotal !== undefined && c.rawScore !== '' && c.rawTotal !== '') {
+                      gradeDisplay = `${c.rawScore}/${c.rawTotal}`;
+                    } else {
+                      gradeDisplay = c.grade;
+                    }
+                    html += `<tr><td style="color:#232a3b;font-weight:500;">${c.name}</td><td style="color:#2563eb;font-weight:bold;">${gradeDisplay}</td></tr>`;
                   });
+                  // Add total row if all are raw
+                  let allRaw = (d.courses || []).length > 0 && (d.courses || []).every(c => c.rawScore !== undefined && c.rawTotal !== undefined && c.rawScore !== '' && c.rawTotal !== '');
+                  if (allRaw) {
+                    let totalRaw = 0, totalMax = 0;
+                    (d.courses || []).forEach(c => {
+                      totalRaw += parseFloat(c.rawScore);
+                      totalMax += parseFloat(c.rawTotal);
+                    });
+                    html += `<tr><td colspan='2' style='font-weight:bold;color:#166088;text-align:center;background:#e0e7ff;'>Total: ${totalRaw} / ${totalMax}</td></tr>`;
+                  }
                   html += `</tbody></table></div>`;
                 });
                 resultsList.innerHTML = html;
-                // زر تطبيق النتيجة
-                window.applyResult = function(idx) {
-                  const d = allResults[idx];
-                  courseInputs.innerHTML = '';
-                  (d.courses || []).forEach(c => {
-                    courseInputs.appendChild(createCourseRow(c));
-                  });
-                  gpaValue.textContent = d.gpa;
-                  gradeComment.textContent = d.note || '';
-                  gradeComment.className = 'grade-comment';
-                  window.scrollTo({top:0,behavior:'smooth'});
+                
+                // إضافة مستمع لزر تطبيق كل النتائج
+                document.getElementById('applyAllResults').onclick = function() {
+                  window.applyAllResults();
                 };
                 document.getElementById('exportAllResultsPDF').onclick = async function() {
                   if (!allResults.length) return;
                   const docPDF = new window.jspdf.jsPDF();
                   let y = 20;
+                  let grandRaw = 0, grandMax = 0;
                   allResults.forEach((d, idx) => {
                     if (idx > 0) {
                       y += 10;
@@ -2477,12 +2617,20 @@
                     docPDF.setTextColor(0, 0, 0);
                     docPDF.text(`Your GPA: ${d.gpa}`, 105, y+20, { align: 'center' });
                     docPDF.setFontSize(12);
-                    docPDF.text((d.note ? d.note : ''), 105, y+30, { align: 'center' });
-                    const courseData = (d.courses || []).map(c => [c.name, c.grade, c.credits]);
+                    docPDF.text(`Percentage: ${d.percentage || ((parseFloat(d.gpa)/4.0)*100).toFixed(2)}%`, 105, y+30, { align: 'center' });
+                    docPDF.text((d.note ? d.note : ''), 105, y+40, { align: 'center' });
+                    const courseData = (d.courses || []).map(c => {
+                      if (c.rawScore !== undefined && c.rawTotal !== undefined && c.rawScore !== '' && c.rawTotal !== '') {
+                        let percent = ((parseFloat(c.rawScore) / parseFloat(c.rawTotal)) * 100).toFixed(2);
+                        return [c.name, `${c.rawScore}/${c.rawTotal} (${percent}%)`];
+                      } else {
+                        return [c.name, c.grade];
+                      }
+                    });
                     docPDF.autoTable({
-                      head: [['Course Name', 'Grade', 'Credit Hours']],
+                      head: [['Course Name', 'Grade']],
                       body: courseData,
-                      startY: y+40,
+                      startY: y+50,
                       theme: 'grid',
                       headStyles: { fillColor: [74, 111, 165], textColor: 255 },
                       alternateRowStyles: { fillColor: [240, 240, 240] },
@@ -2491,6 +2639,12 @@
                       }
                     });
                     y = docPDF.lastAutoTable.finalY;
+                    (d.courses || []).forEach(c => {
+                      if (c.rawScore !== undefined && c.rawTotal !== undefined && c.rawScore !== '' && c.rawTotal !== '') {
+                        grandRaw += parseFloat(c.rawScore);
+                        grandMax += parseFloat(c.rawTotal);
+                      }
+                    });
                   });
                   let totalGradePoints = 0;
                   let totalCredits = 0;
@@ -2508,15 +2662,28 @@
                     });
                   });
                   let totalGPA = totalCredits > 0 ? (totalGradePoints / totalCredits).toFixed(2) : '0.00';
-                  if (y + 30 > docPDF.internal.pageSize.getHeight()) {
+                  let totalPercentage = totalCredits > 0 ? ((totalGradePoints / totalCredits) / getMaxGradeValue() * 100).toFixed(2) : '0.00';
+                  if (y + 40 > docPDF.internal.pageSize.getHeight()) {
                     docPDF.addPage();
                     y = 20;
                   } else {
-                    y += 20;
+                    y += 10;
                   }
                   docPDF.setFontSize(18);
                   docPDF.setTextColor(40, 167, 69);
                   docPDF.text(`Total GPA for all results: ${totalGPA}`, 105, y, { align: 'center' });
+                  y += 10;
+                  docPDF.setFontSize(16);
+                  docPDF.setTextColor(74, 111, 165);
+                  docPDF.text(`Total Percentage for all results: ${totalPercentage}%`, 105, y, { align: 'center' });
+                  // Add grand total for all raw scores if any
+                  if (grandMax > 0) {
+                    let percent = ((grandRaw / grandMax) * 100).toFixed(2);
+                    docPDF.setFontSize(16);
+                    docPDF.setTextColor(220, 53, 69); // Red
+                    docPDF.text(`Grand Total: ${grandRaw} / ${grandMax} (${percent}%)`, 105, y + 20, { align: 'center' });
+                    y += 20;
+                  }
                   docPDF.save('all_results.pdf');
                 };
                 // تمرير الصفحة للأسفل بعد عرض النتائج
@@ -2551,14 +2718,26 @@
               const coursesList = document.getElementById('edit-courses-list');
               coursesList.innerHTML = '';
               (d.courses || []).forEach((c, cidx) => {
-                coursesList.innerHTML += `
-                  <div class="edit-course-row" data-idx="${cidx}">
-                    <input type="text" value="${c.name}" placeholder="اسم المادة" />
-                    <input type="text" value="${c.grade}" placeholder="الدرجة" />
-                    <input type="text" value="${c.credits}" placeholder="الساعات" />
-                    <button class="delete-course-btn" onclick="window.deleteCourseRow(this)">حذف</button>
-                  </div>
-                `;
+                // If course has rawScore/rawTotal, show raw inputs, else show grade input
+                if (c.rawScore !== undefined && c.rawTotal !== undefined && c.rawScore !== '' && c.rawTotal !== '') {
+                  coursesList.innerHTML += `
+                    <div class="edit-course-row" data-idx="${cidx}">
+                      <input type="text" value="${c.name}" placeholder="اسم المادة" />
+                      <input type="number" value="${c.rawScore}" min="0" step="0.01" placeholder="الدرجة" style="width:70px;" />
+                      <span style="margin:0 4px;">/</span>
+                      <input type="number" value="${c.rawTotal}" min="1" step="0.01" placeholder="المجموع" style="width:70px;" />
+                      <button class="delete-course-btn" onclick="window.deleteCourseRow(this)">حذف</button>
+                    </div>
+                  `;
+                } else {
+                  coursesList.innerHTML += `
+                    <div class="edit-course-row" data-idx="${cidx}">
+                      <input type="text" value="${c.name}" placeholder="اسم المادة" />
+                      <input type="text" value="${c.grade}" placeholder="الدرجة" />
+                      <button class="delete-course-btn" onclick="window.deleteCourseRow(this)">حذف</button>
+                    </div>
+                  `;
+                }
               });
               document.getElementById('edit-modal-bg').style.display = 'flex';
               document.getElementById('edit-error').textContent = '';
@@ -2569,11 +2748,23 @@
                 document.querySelectorAll('.edit-course-row').forEach(row => {
                   const inputs = row.querySelectorAll('input');
                   if(inputs[0].value.trim() !== '') {
-                    newCourses.push({
-                      name: inputs[0].value,
-                      grade: inputs[1].value,
-                      credits: inputs[2].value
-                    });
+                    // If row has 3 inputs, it's raw mode
+                    if (inputs.length === 3) {
+                      let name = inputs[0].value;
+                      let rawScore = inputs[1].value;
+                      let rawTotal = inputs[2].value;
+                      let gpa = '';
+                      if (rawScore !== '' && rawTotal !== '' && !isNaN(rawScore) && !isNaN(rawTotal) && parseFloat(rawTotal) > 0) {
+                        let percent = (parseFloat(rawScore) / parseFloat(rawTotal)) * 100;
+                        gpa = (percent / 100 * 4.0).toFixed(2);
+                      }
+                      newCourses.push({ name, grade: gpa, rawScore, rawTotal });
+                    } else {
+                      newCourses.push({
+                        name: inputs[0].value,
+                        grade: inputs[1].value
+                      });
+                    }
                   }
                 });
                 if (newCourses.length === 0) {
@@ -2589,15 +2780,17 @@
                   if (isNaN(gradePoint) && typeof c.grade === 'string' && gradePoints[c.grade] !== undefined) {
                     gradePoint = gradePoints[c.grade];
                   }
-                  const credits = parseFloat(c.credits);
+                  // إذا أردت دعم الساعات لاحقًا أضف c.credits هنا
+                  let credits = 1;
                   if (!isNaN(gradePoint) && !isNaN(credits) && credits > 0) {
                     totalGradePoints += gradePoint * credits;
                     totalCredits += credits;
                   }
                 });
                 let newGPA = totalCredits > 0 ? (totalGradePoints / totalCredits).toFixed(2) : '0.00';
+                let newPercentage = totalCredits > 0 ? ((totalGradePoints / totalCredits) / 4.0 * 100).toFixed(2) : '0.00';
                 // عدل العنصر في المصفوفة
-                allResults[idx] = { ...allResults[idx], note: newNote, courses: newCourses, gpa: newGPA };
+                allResults[idx] = { ...allResults[idx], note: newNote, courses: newCourses, gpa: newGPA, percentage: newPercentage };
                 try {
                   await firebase.firestore().collection("results").doc(user.uid).set({ allResults }, { merge: true });
                   document.getElementById('edit-modal-bg').style.display = 'none';
@@ -2643,16 +2836,44 @@
               docPDF.setFontSize(16);
               docPDF.setTextColor(0, 0, 0);
               docPDF.text(`Your GPA: ${d.gpa}`, 105, 40, { align: 'center' });
-              // جدول الكورسات
-              const courseData = (d.courses || []).map(c => [c.name, c.grade, c.credits]);
+              docPDF.setFontSize(12);
+              const maxGradeSingle = getMaxGradeValue();
+              const percentageSingle = d.percentage || ((parseFloat(d.gpa)/maxGradeSingle)*100).toFixed(2);
+              docPDF.text(`Percentage: ${percentageSingle}%`, 105, 48, { align: 'center' });
+              docPDF.text((d.note ? d.note : ''), 105, 56, { align: 'center' });
+
+              // جدول الكورسات مع النسبة للدرجات الخام
+              let allRaw = (d.courses || []).length > 0 && (d.courses || []).every(c => c.rawScore !== undefined && c.rawTotal !== undefined && c.rawScore !== '' && c.rawTotal !== '');
+              let totalRaw = 0, totalMax = 0;
+              const courseData = (d.courses || []).map(c => {
+                if (c.rawScore !== undefined && c.rawTotal !== undefined && c.rawScore !== '' && c.rawTotal !== '') {
+                  let percent = ((parseFloat(c.rawScore) / parseFloat(c.rawTotal)) * 100).toFixed(2);
+                  totalRaw += parseFloat(c.rawScore);
+                  totalMax += parseFloat(c.rawTotal);
+                  return [c.name, `${c.rawScore}/${c.rawTotal} (${percent}%)`];
+                } else {
+                  return [c.name, c.grade];
+                }
+              });
+
               docPDF.autoTable({
-                head: [['Course Name', 'Grade', 'Credit Hours']],
+                head: [['Course Name', 'Grade']],
                 body: courseData,
                 startY: 60,
                 theme: 'grid',
                 headStyles: { fillColor: [74, 111, 165], textColor: 255 },
                 alternateRowStyles: { fillColor: [240, 240, 240] }
               });
+
+              let y = docPDF.lastAutoTable.finalY;
+              // إذا كل المواد درجات خام أضف التوتال باللون الأحمر
+              if (allRaw && totalMax > 0) {
+                let percent = ((totalRaw / totalMax) * 100).toFixed(2);
+                docPDF.setFontSize(16);
+                docPDF.setTextColor(220, 53, 69); // Red
+                docPDF.text(`Total: ${totalRaw} / ${totalMax} (${percent}%)`, 105, y + 12, { align: 'center' });
+              }
+
               docPDF.save('result.pdf');
             }
         });
@@ -3127,7 +3348,7 @@
     </script>
     <script>
       // --- Grade Scale Editable Logic ---
-      const defaultGradePoints = {
+              window.defaultGradePoints = {
         "A+": 4.00,
         "A": 3.75,
         "B+": 3.50,
@@ -3138,11 +3359,11 @@
         "D": 2.00,
         "F": 0.00
       };
-      const gradeOrder = ["A+", "A", "B+", "B", "C+", "C", "D+", "D", "F"];
-let gradePoints = {};
+              window.gradeOrder = ["A+", "A", "B+", "B", "C+", "C", "D+", "D", "F"];
+window.gradePoints = {};
 
       // تحميل سلم الدرجات من فايربيز
-      async function loadGradeScale() {
+              window.loadGradeScale = async function() {
         const user = firebase.auth().currentUser;
         if (user) {
           const doc = await firebase.firestore().collection("gradeScales").doc(user.uid).get();
@@ -3155,7 +3376,7 @@ let gradePoints = {};
         return false; // لا يوجد سلم محفوظ
       }
       // حفظ سلم الدرجات في فايربيز
-      async function saveGradeScale() {
+              window.saveGradeScale = async function() {
         const user = firebase.auth().currentUser;
         if (!user) {
           alert('يجب تسجيل الدخول لحفظ سلم الدرجات!');
@@ -3173,7 +3394,7 @@ let gradePoints = {};
           console.log(e);
         }
       }
-      function renderGradeScaleTable() {
+              window.renderGradeScaleTable = function() {
         const tbody = document.getElementById('gradeScaleTbody');
         tbody.innerHTML = '';
         const allGrades = [
@@ -3189,7 +3410,7 @@ let gradePoints = {};
           </tr>`;
         });
       }
-      function updateGradePointsFromTable() {
+              window.updateGradePointsFromTable = function() {
         const rows = document.querySelectorAll('#gradeScaleTbody tr');
         const newPoints = {};
         rows.forEach(row => {
@@ -3199,7 +3420,7 @@ let gradePoints = {};
         });
         gradePoints = newPoints;
       }
-      function applyGradeScaleEverywhere() {
+              window.applyGradeScaleEverywhere = function() {
         // تحديث كل القوائم المنسدلة للدرجات
         document.querySelectorAll('.course-grade').forEach(sel => {
           if (sel.tagName === 'SELECT') {
@@ -3304,5 +3525,165 @@ let gradePoints = {};
         return !!(firebase.auth().currentUser);
       }
     </script>
+    <script>
+      // Add this utility function near the top of the main <script> block
+      function reverseArabic(text) {
+        return text.split(' ').reverse().join(' ');
+      }
+    </script>
+    <script>
+      window.getMaxGradeValue = function() {
+        return Math.max(...Object.values(gradePoints));
+      }
+    </script>
+    <script>
+      // دوال تطبيق النتائج - خارج دالة fetchResults لتجنب إعادة التعريف
+      
+      // تطبيق نتيجة واحدة
+      window.applySingleResult = async function(idx) {
+        try {
+          const user = firebase.auth().currentUser;
+          if (!user) {
+            alert('يجب تسجيل الدخول أولاً!');
+            return;
+          }
+          
+          const docSnap = await firebase.firestore().collection("results").doc(user.uid).get();
+          if (!docSnap.exists) {
+            alert('لا توجد نتائج محفوظة!');
+            return;
+          }
+          
+          const allResults = docSnap.data().allResults || [];
+          if (idx >= allResults.length) {
+            alert('النتيجة غير موجودة!');
+            return;
+          }
+          
+          const d = allResults[idx];
+          const courseInputs = document.getElementById('courseInputs');
+          
+          // مسح المواد الحالية
+          courseInputs.innerHTML = '';
+          
+          // إذا كانت كل المواد درجات خام، فعّل وضع Raw Mode تلقائيًا
+          if ((d.courses || []).length > 0 && (d.courses || []).every(c => c.rawScore !== undefined && c.rawTotal !== undefined && c.rawScore !== '' && c.rawTotal !== '')) {
+            document.getElementById('rawMode').checked = true;
+            if (typeof switchInputMode === 'function') switchInputMode();
+          }
+          // إضافة المواد من النتيجة المحددة
+          (d.courses || []).forEach(c => {
+            courseInputs.appendChild(createCourseRow(c));
+          });
+          
+          // تحديث GPA والنسبة المئوية
+          const gpaValue = document.getElementById('gpaValue');
+          const gpaPercentage = document.getElementById('gpaPercentage');
+          const gradeComment = document.getElementById('gradeComment');
+          
+          gpaValue.textContent = d.gpa;
+          gpaPercentage.textContent = `Percentage: ${d.percentage || ((parseFloat(d.gpa)/4.0)*100).toFixed(2)}%`;
+          gradeComment.textContent = d.note || '';
+          gradeComment.className = 'grade-comment';
+          
+          // التمرير لأعلى الصفحة
+          window.scrollTo({top: 0, behavior: 'smooth'});
+          
+          // إظهار رسالة نجاح
+          alert(`تم تطبيق النتيجة بنجاح!\nGPA: ${d.gpa}\nالنسبة: ${d.percentage || ((parseFloat(d.gpa)/4.0)*100).toFixed(2)}%`);
+          
+        } catch (error) {
+          console.error('خطأ في تطبيق النتيجة:', error);
+          alert('حدث خطأ في تطبيق النتيجة: ' + error.message);
+        }
+      };
+      
+      // تطبيق كل النتائج معاً
+      window.applyAllResults = async function() {
+        try {
+          const user = firebase.auth().currentUser;
+          if (!user) {
+            alert('يجب تسجيل الدخول أولاً!');
+            return;
+          }
+          
+          const docSnap = await firebase.firestore().collection("results").doc(user.uid).get();
+          if (!docSnap.exists) {
+            alert('لا توجد نتائج محفوظة!');
+            return;
+          }
+          
+          const allResults = docSnap.data().allResults || [];
+          if (allResults.length === 0) {
+            alert('لا توجد نتائج محفوظة!');
+            return;
+          }
+          
+          const courseInputs = document.getElementById('courseInputs');
+          
+          // مسح المواد الحالية
+          courseInputs.innerHTML = '';
+          
+          // دمج كل المواد من جميع النتائج
+          let allCourses = [];
+          let totalGradePoints = 0;
+          let totalCredits = 0;
+          let combinedNote = '';
+          
+          allResults.forEach((result, idx) => {
+            if (result.courses && result.courses.length > 0) {
+              allCourses = allCourses.concat(result.courses);
+              
+              // حساب إجمالي النقاط والساعات
+              result.courses.forEach(c => {
+                let grade = parseFloat(c.grade);
+                if (isNaN(grade) && typeof c.grade === 'string' && gradePoints[c.grade] !== undefined) {
+                  grade = gradePoints[c.grade];
+                }
+                const credits = parseFloat(c.credits);
+                if (!isNaN(grade) && !isNaN(credits) && credits > 0) {
+                  totalGradePoints += grade * credits;
+                  totalCredits += credits;
+                }
+              });
+              
+              // دمج الملاحظات
+              if (result.note) {
+                combinedNote += (combinedNote ? ' | ' : '') + result.note;
+              }
+            }
+          });
+          
+          // إضافة كل المواد
+          allCourses.forEach(c => {
+            courseInputs.appendChild(createCourseRow(c));
+          });
+          
+          // حساب GPA الإجمالي
+          const combinedGPA = totalCredits > 0 ? (totalGradePoints / totalCredits).toFixed(2) : '0.00';
+          const combinedPercentage = totalCredits > 0 ? ((totalGradePoints / totalCredits) / getMaxGradeValue() * 100).toFixed(2) : '0.00';
+          
+          // تحديث العرض
+          const gpaValue = document.getElementById('gpaValue');
+          const gpaPercentage = document.getElementById('gpaPercentage');
+          const gradeComment = document.getElementById('gradeComment');
+          
+          gpaValue.textContent = combinedGPA;
+          gpaPercentage.textContent = `Percentage: ${combinedPercentage}%`;
+          gradeComment.textContent = combinedNote || 'نتيجة مجمعة من جميع النتائج المحفوظة';
+          gradeComment.className = 'grade-comment';
+          
+          // التمرير لأعلى الصفحة
+          window.scrollTo({top: 0, behavior: 'smooth'});
+          
+          // إظهار رسالة نجاح
+          alert(`تم تطبيق جميع النتائج بنجاح!\nإجمالي المواد: ${allCourses.length}\nGPA المجمع: ${combinedGPA}\nالنسبة المجمعة: ${combinedPercentage}%`);
+          
+                 } catch (error) {
+           console.error('خطأ في تطبيق جميع النتائج:', error);
+           alert('حدث خطأ في تطبيق جميع النتائج: ' + error.message);
+         }
+       };
+     </script>
 </body>
 </html>
