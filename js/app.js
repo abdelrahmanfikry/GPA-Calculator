@@ -1,17 +1,22 @@
 // نقطة الدخول: ربط الحالة بالواجهة.
 import * as S from './store.js';
 import { PRESETS, presetScale, sortedGrades, pointsMap, normalizeScale } from './scales.js';
-import { coursePoints, coursePercent, letterForPercent, semesterStats, cumulativeStats, requiredGPA, creditsNeeded, retakeEffect, standing, percentOf, fmt } from './gpa.js';
-import { t, setLang, getLang, applyTranslations, formatDate } from './i18n.js';
+import { coursePoints, coursePercent, letterForPercent, semesterStats, cumulativeStats, requiredGPA, creditsNeeded, retakeEffect, standing, percentOf, fmt, isGraded, replacedCourseIds, parseBulk } from './gpa.js';
+import { t, setLang, getLang, applyTranslations } from './i18n.js';
 import * as cloud from './cloud.js';
-import { exportCSV, exportJSON, readJSONFile, shareURL, renderReport, escapeHtml } from './export.js';
+import { exportCSV, exportJSON, readJSONFile, shareURL, renderReport, escapeHtml, download } from './export.js';
 import { answer } from './assistant.js';
+import { renderInsights, destroyInsightsCharts } from './insights.js';
+import { initTools, renderTools } from './tools.js';
+import { renderShareCard } from './share.js';
 
 const $ = (id) => document.getElementById(id);
-const VIEWS = ['calc', 'semesters', 'planner', 'report', 'settings'];
+const VIEWS = ['calc', 'semesters', 'insights', 'planner', 'tools', 'report', 'settings'];
 let currentView = 'calc';
 let miniChart = null;
 let trendChart = null;
+
+const cumNow = () => cumulativeStats(S.state.semesters, S.state.scale, S.state.rawMethod, S.state.retakePolicy);
 
 // ================= أدوات واجهة =================
 function toast(msg, { type = '', action, onAction, ms = 3200 } = {}) {
@@ -29,7 +34,7 @@ function toast(msg, { type = '', action, onAction, ms = 3200 } = {}) {
 }
 
 function openModal(id) { $(id).hidden = false; document.body.style.overflow = 'hidden'; }
-function closeModal(id) { $(id).hidden = true; document.body.style.overflow = ''; }
+function closeModal(id) { $(id).hidden = true; if (!document.querySelector('.modal-bg:not([hidden])')) document.body.style.overflow = ''; }
 
 function confirmDialog(text, { title = '', okLabel, danger = true } = {}) {
   return new Promise(resolve => {
@@ -46,11 +51,11 @@ function confirmDialog(text, { title = '', okLabel, danger = true } = {}) {
   });
 }
 
-function promptDialog(title, value = '') {
+function promptDialog(title, value = '', type = 'text') {
   return new Promise(resolve => {
     $('promptTitle').textContent = title;
     const input = $('promptInput');
-    input.value = value;
+    input.type = type; input.value = value; input.step = type === 'number' ? '0.01' : '';
     openModal('promptModal');
     setTimeout(() => { input.focus(); input.select(); }, 30);
     const done = (v) => { closeModal('promptModal'); $('promptForm').onsubmit = null; $('promptCancel').onclick = null; resolve(v); };
@@ -70,6 +75,7 @@ function applyTheme() {
   $('themeBtn').innerHTML = `<svg class="ic"><use href="#${th === 'dark' ? 'i-sun' : 'i-moon'}"/></svg>`;
   if (miniChart) renderMiniChart();
   if (trendChart) renderTrendChart();
+  if (currentView === 'insights') renderInsights($('insightsBody'));
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (S.state.theme === 'auto') applyTheme(); });
 
@@ -81,6 +87,7 @@ function applyLang() {
   renderAll();
   renderAuthUI(cloud.user());
   renderAssistantQuick();
+  if (currentView === 'tools') renderTools();
 }
 
 // ================= التنقل =================
@@ -92,11 +99,17 @@ function route() {
   VIEWS.forEach(v => { $(`view-${v}`).hidden = v !== hash; });
   document.querySelectorAll('#mainnav a').forEach(a => a.classList.toggle('active', a.dataset.view === hash));
   $('mainnav').classList.remove('open');
-  if (hash === 'semesters') { renderSemTable(); renderTrendChart(); }
-  if (hash === 'planner') { renderPlanner(); renderRetake(); }
-  if (hash === 'report') renderReport($('reportBody'));
-  if (hash === 'settings') { renderScaleEditor(); renderSettings(); }
-  if (hash === 'calc') renderMiniChart();
+  renderView(hash);
+}
+
+function renderView(v) {
+  if (v === 'semesters') { renderSemTable(); renderTrendChart(); }
+  if (v === 'insights') renderInsights($('insightsBody'));
+  if (v === 'planner') { renderPlanner(); renderRetake(); renderWhatIf(true); }
+  if (v === 'tools') renderTools();
+  if (v === 'report') renderReport($('reportBody'));
+  if (v === 'settings') { renderScaleEditor(); renderSettings(); }
+  if (v === 'calc') renderMiniChart();
 }
 
 // ================= الرسم =================
@@ -104,10 +117,13 @@ function renderAll() {
   renderSemChips();
   renderEditor();
   renderSummary();
-  if (currentView === 'semesters') { renderSemTable(); renderTrendChart(); }
-  if (currentView === 'planner') { renderPlanner(); renderRetake(); }
-  if (currentView === 'report') renderReport($('reportBody'));
-  if (currentView === 'settings') { renderScaleEditor(); renderSettings(); }
+  renderUndo();
+  if (currentView !== 'calc') renderView(currentView);
+}
+
+function renderUndo() {
+  $('undoBtn').disabled = !S.canUndo();
+  $('redoBtn').disabled = !S.canRedo();
 }
 
 function renderSemChips() {
@@ -135,41 +151,53 @@ function renderEditor() {
   document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('active', b.dataset.mode === S.state.defaultMode));
   const list = $('courseList');
   list.innerHTML = '';
-  if (!sem.courses.length) {
-    list.innerHTML = `<div class="empty-inline">${t('addCourses')}</div>`;
-  }
-  sem.courses.forEach(c => list.appendChild(courseRow(sem, c)));
+  if (!sem.courses.length) list.innerHTML = `<div class="empty-inline">${t('addCourses')}</div>`;
+  const excluded = replacedCourseIds(S.state.semesters, S.state.retakePolicy);
+  sem.courses.forEach(c => list.appendChild(courseRow(sem, c, excluded)));
+  $('courseNames').innerHTML = S.courseNames().map(n => `<option value="${escapeHtml(n)}">`).join('');
 }
 
 function gradeOptions(selected) {
   return sortedGrades(S.state.scale).map(g => `<option value="${escapeHtml(g.key)}" ${g.key === selected ? 'selected' : ''}>${escapeHtml(g.key)}</option>`).join('');
 }
 
-function courseRow(sem, c) {
+function modeOptions(mode) {
+  return ['letter', 'numeric', 'raw', 'pf', 'w'].map(m => `<option value="${m}" ${mode === m ? 'selected' : ''}>${t('modeShort.' + m)}</option>`).join('');
+}
+
+function courseRow(sem, c, excluded) {
   const row = document.createElement('div');
-  row.className = 'course-row';
+  row.className = 'course-row' + (excluded.has(c.id) || c.mode === 'w' ? ' excluded' : '');
   row.dataset.id = c.id;
   let gradeHtml = '';
   if (c.mode === 'letter') {
     gradeHtml = `<select class="c-grade" aria-label="${t('grade')}">${gradeOptions(c.grade)}</select>`;
   } else if (c.mode === 'numeric') {
     gradeHtml = `<input class="c-grade" type="number" inputmode="decimal" step="0.01" min="0" max="${S.state.scale.max}" placeholder="${t('gradePointsPh')}" value="${escapeHtml(c.grade)}" aria-label="${t('grade')}">`;
-  } else {
+  } else if (c.mode === 'raw') {
     gradeHtml = `<input class="c-raw" type="number" inputmode="decimal" step="0.5" min="0" placeholder="${t('score')}" value="${escapeHtml(c.rawScore)}" aria-label="${t('score')}"><span class="sep">/</span><input class="c-total" type="number" inputmode="decimal" step="1" min="1" placeholder="${t('total')}" value="${escapeHtml(c.rawTotal)}" aria-label="${t('total')}">`;
+  } else if (c.mode === 'pf') {
+    gradeHtml = `<select class="c-grade" aria-label="${t('grade')}"><option value="P" ${c.grade !== 'F' ? 'selected' : ''}>${t('pass')}</option><option value="F" ${c.grade === 'F' ? 'selected' : ''}>${t('fail')}</option></select>`;
+  } else {
+    gradeHtml = `<span class="w-label">${t('withdrawn')}</span>`;
   }
+  const meta = [];
+  if (c.retakeOf) meta.push(`<span class="badge">${t('retakeBadge')}</span>`);
+  if (c.category) meta.push(`<span class="badge cat">${t('categories.' + c.category)}</span>`);
+  if (c.note) meta.push(`<span class="note-txt" title="${escapeHtml(c.note)}">${escapeHtml(c.note)}</span>`);
   row.innerHTML = `
-    <input class="c-name" type="text" maxlength="120" placeholder="${t('courseNamePh')}" value="${escapeHtml(c.name)}" aria-label="${t('course')}">
+    <div class="name-wrap">
+      <input class="c-name" type="text" maxlength="120" list="courseNames" placeholder="${t('courseNamePh')}" value="${escapeHtml(c.name)}" aria-label="${t('course')}">
+      <div class="name-meta">${meta.join('')}</div>
+    </div>
     <div class="grade-cell">
-      <select class="mode" aria-label="${t('mode.letter')}">
-        <option value="letter" ${c.mode === 'letter' ? 'selected' : ''}>${t('modeShort.letter')}</option>
-        <option value="numeric" ${c.mode === 'numeric' ? 'selected' : ''}>${t('modeShort.numeric')}</option>
-        <option value="raw" ${c.mode === 'raw' ? 'selected' : ''}>${t('modeShort.raw')}</option>
-      </select>
+      <select class="mode" aria-label="${t('mode.letter')}">${modeOptions(c.mode)}</select>
       ${gradeHtml}
     </div>
     <input class="c-credits" type="number" inputmode="decimal" step="0.5" min="0.5" max="12" value="${escapeHtml(c.credits)}" aria-label="${t('credits')}">
     <span class="pts"></span>
     <div class="row-actions">
+      <button class="iconbtn ${c.note || c.category || c.retakeOf ? 'has-note' : ''}" data-act="info" title="${t('details')}"><svg class="ic"><use href="#i-info"/></svg></button>
       <button class="iconbtn" data-act="dup" title="${t('duplicate')}"><svg class="ic"><use href="#i-copy"/></svg></button>
       <button class="iconbtn danger" data-act="del" title="${t('remove')}"><svg class="ic"><use href="#i-trash"/></svg></button>
     </div>`;
@@ -185,12 +213,13 @@ function courseRow(sem, c) {
     row.querySelector('.c-total').addEventListener('input', e => patch({ rawTotal: e.target.value === '' ? '' : Number(e.target.value) }));
   }
   row.querySelector('.mode').addEventListener('change', e => {
-    const converted = convertCourse({ ...c, ...currentCourse(sem, c.id) }, e.target.value);
-    S.updateCourse(sem.id, c.id, converted);
-    const fresh = courseRow(sem, currentCourse(sem, c.id));
+    const cur = currentCourse(sem, c.id);
+    S.updateCourse(sem.id, c.id, convertCourse(cur, e.target.value));
+    const fresh = courseRow(sem, currentCourse(sem, c.id), replacedCourseIds(S.state.semesters, S.state.retakePolicy));
     row.replaceWith(fresh);
     fresh.querySelector('.c-grade, .c-raw')?.focus();
   });
+  row.querySelector('[data-act="info"]').onclick = () => openCourseModal(sem, c.id);
   row.querySelector('[data-act="dup"]').onclick = () => S.duplicateCourse(sem.id, c.id);
   row.querySelector('[data-act="del"]').onclick = () => {
     const res = S.deleteCourse(sem.id, c.id);
@@ -214,9 +243,14 @@ function currentCourse(sem, id) {
 }
 
 function updateRowPoints(row, c) {
-  const p = coursePoints(c, S.state.scale, S.state.rawMethod);
   const el = row.querySelector('.pts');
   const cr = Number(c.credits);
+  if (!isGraded(c)) {
+    row.classList.toggle('invalid', !(cr > 0));
+    el.className = 'pts na'; el.textContent = c.mode === 'w' ? '—' : c.grade === 'F' ? t('fail') : t('pass'); el.title = t('notCounted');
+    return;
+  }
+  const p = coursePoints(c, S.state.scale, S.state.rawMethod);
   const valid = p != null && !Number.isNaN(cr) && cr > 0;
   row.classList.toggle('invalid', !valid);
   if (p == null) { el.textContent = '—'; el.className = 'pts na'; return; }
@@ -234,7 +268,7 @@ function updateRowPoints(row, c) {
 /** تحويل مادة لوضع إدخال آخر مع الحفاظ على القيمة قدر الإمكان */
 function convertCourse(c, mode) {
   const scale = S.state.scale;
-  const p = coursePoints(c, scale, S.state.rawMethod);
+  const p = isGraded(c) ? coursePoints(c, scale, S.state.rawMethod) : null;
   const out = { mode, grade: '', rawScore: '', rawTotal: c.rawTotal || 100 };
   if (mode === 'letter') {
     if (p != null) {
@@ -247,18 +281,20 @@ function convertCourse(c, mode) {
   } else if (mode === 'raw') {
     out.rawTotal = 100;
     if (p != null) {
-      // نرجّع أقل نسبة للرمز لو موجودة، وإلا خطّياً
       const g = scale.grades.find(x => x.points === p && x.minPercent != null);
       out.rawScore = g ? g.minPercent : Math.round((p / scale.max) * 100);
     }
+  } else if (mode === 'pf') {
+    out.grade = 'P';
   }
   return out;
 }
 
 function renderSummary() {
   const sem = S.activeSemester();
-  const cum = cumulativeStats(S.state.semesters, S.state.scale, S.state.rawMethod);
-  const st = sem ? semesterStats(sem, S.state.scale, S.state.rawMethod) : { gpa: null, credits: 0, invalid: 0, raw: null };
+  const cum = cumNow();
+  const ps = sem ? cum.perSemester.find(p => p.id === sem.id) : null;
+  const st = ps || { gpa: null, credits: 0, invalid: 0, raw: null, delta: null, attempted: 0 };
   const max = S.state.scale.max;
   $('scaleMax1').textContent = max;
   $('semGpa').textContent = fmt(st.gpa);
@@ -271,13 +307,48 @@ function renderSummary() {
   badge.textContent = stKey ? t('standing.' + stKey) : '';
   badge.className = 'standing-badge' + (stKey ? ' st-' + stKey : '');
   $('standingMsg').textContent = t('standingMsg.' + (stKey || 'none'));
-  const warn = $('invalidWarn');
-  warn.hidden = !st.invalid;
-  if (st.invalid) warn.textContent = t('invalidRows', { n: st.invalid });
+
+  // الفرق عن الفصل السابق
+  const d = $('semDelta');
+  d.hidden = st.delta == null;
+  if (st.delta != null) {
+    const dir = st.delta > 0.001 ? 'up' : st.delta < -0.001 ? 'down' : 'flat';
+    d.className = 'delta-line ' + dir;
+    d.textContent = `${st.delta > 0 ? '+' : ''}${fmt(st.delta)} ${t('vsPrev')}`;
+  }
+  // هدف الفصل
+  const gl = $('goalLine');
+  gl.hidden = !(sem && sem.goal != null && st.gpa != null);
+  if (!gl.hidden) {
+    const ok = st.gpa >= sem.goal;
+    gl.className = 'goal-line' + (ok ? ' ok' : '');
+    gl.textContent = ok ? t('goalReached', { goal: fmt(sem.goal) }) : t('goalRemaining', { goal: fmt(sem.goal), diff: fmt(sem.goal - st.gpa) });
+  }
+  // تنبيهات
+  const alerts = [];
+  if (st.invalid) alerts.push(['warn', t('invalidRows', { n: st.invalid })]);
+  if (S.state.maxCredits > 0 && st.attempted > S.state.maxCredits) alerts.push(['warn', t('overload', { n: st.attempted, max: S.state.maxCredits })]);
+  if (cum.gpa != null && S.state.probationThreshold > 0 && cum.gpa < S.state.probationThreshold) alerts.push(['bad', t('probation', { t: fmt(S.state.probationThreshold) })]);
+  else if (cum.gpa != null && S.state.honorsThreshold > 0 && cum.gpa >= S.state.honorsThreshold && cum.credits >= 12) alerts.push(['good', t('honorsAlert', { t: fmt(S.state.honorsThreshold) })]);
+  if (cum.excludedCount) alerts.push(['info', t('replacedNote', { n: cum.excludedCount })]);
+  $('alerts').innerHTML = alerts.map(([k, m]) => `<div class="alert ${k}"><svg class="ic"><use href="#i-info"/></svg><span>${m}</span></div>`).join('');
+
   const rt = $('rawTotal');
   rt.hidden = !st.raw;
   if (st.raw) rt.innerHTML = `${t('total')}: <strong>${st.raw.score} / ${st.raw.total}</strong> (${fmt((st.raw.score / st.raw.total) * 100, 1)}%)`;
-  // تحديث شرائح الفصول (المعدل جنب الاسم)
+
+  // تقدّم التخرج
+  const box = $('degreeBox');
+  box.hidden = !(S.state.degreeCredits > 0);
+  if (!box.hidden) {
+    const pct = Math.min(100, (cum.earned / S.state.degreeCredits) * 100);
+    $('degreePct').textContent = `${cum.earned} / ${S.state.degreeCredits} (${fmt(pct, 0)}%)`;
+    $('degreeBar').style.width = pct + '%';
+    const rem = Math.max(0, S.state.degreeCredits - cum.earned);
+    const avg = cum.perSemester.length ? cum.attempted / cum.perSemester.length : 0;
+    $('degreeText').textContent = rem === 0 ? t('degreeDone') : `${t('degreeRemaining', { n: rem })}${avg > 0 ? ' · ' + t('degreeSemLeft', { n: Math.ceil(rem / avg), avg: fmt(avg, 0) }) : ''}`;
+  }
+
   document.querySelectorAll('#semChips .chip').forEach((chip, i) => {
     const s = S.state.semesters[i];
     if (!s) return;
@@ -293,12 +364,12 @@ function renderSummary() {
 // ================= الرسوم البيانية =================
 function chartColors() {
   const cs = getComputedStyle(document.documentElement);
-  return { primary: cs.getPropertyValue('--primary').trim(), text: cs.getPropertyValue('--text-2').trim(), grid: cs.getPropertyValue('--border').trim(), success: cs.getPropertyValue('--success').trim() };
+  return { primary: cs.getPropertyValue('--primary').trim(), text: cs.getPropertyValue('--text-2').trim(), grid: cs.getPropertyValue('--border').trim(), success: cs.getPropertyValue('--success').trim(), warning: cs.getPropertyValue('--warning').trim() };
 }
 
 function renderMiniChart(cum) {
   if (!window.Chart) return;
-  cum = cum || cumulativeStats(S.state.semesters, S.state.scale, S.state.rawMethod);
+  cum = cum || cumNow();
   const data = cum.perSemester.filter(p => p.gpa != null);
   const canvas = $('miniChart');
   canvas.parentElement.hidden = data.length < 2;
@@ -318,15 +389,17 @@ function renderMiniChart(cum) {
 
 function renderTrendChart() {
   if (!window.Chart) return;
-  const cum = cumulativeStats(S.state.semesters, S.state.scale, S.state.rawMethod);
+  const cum = cumNow();
   const data = cum.perSemester;
   const c = chartColors();
+  const datasets = [
+    { type: 'bar', label: t('trendSem'), data: data.map(p => p.gpa), backgroundColor: c.primary + 'aa', borderRadius: 6, order: 3 },
+    { type: 'line', label: t('trendCum'), data: data.map(p => p.cumulative), borderColor: c.success, backgroundColor: c.success, tension: .3, order: 1 },
+  ];
+  if (data.some(p => p.goal != null)) datasets.push({ type: 'line', label: t('goalLine'), data: data.map(p => p.goal), borderColor: c.warning, borderDash: [6, 4], pointStyle: 'triangle', pointRadius: 5, backgroundColor: c.warning, order: 2, spanGaps: true });
   const cfg = {
     type: 'bar',
-    data: { labels: data.map(p => p.name), datasets: [
-      { type: 'bar', label: t('trendSem'), data: data.map(p => p.gpa), backgroundColor: c.primary + 'aa', borderRadius: 6, order: 2 },
-      { type: 'line', label: t('trendCum'), data: data.map(p => p.cumulative), borderColor: c.success, backgroundColor: c.success, tension: .3, order: 1 },
-    ] },
+    data: { labels: data.map(p => p.name), datasets },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: c.text, font: { family: 'Cairo' } }, rtl: getLang() === 'ar' } }, scales: { x: { ticks: { color: c.text }, grid: { display: false } }, y: { min: 0, max: S.state.scale.max, ticks: { color: c.text }, grid: { color: c.grid } } } },
   };
   if (trendChart) { trendChart.data = cfg.data; trendChart.options = cfg.options; trendChart.update(); }
@@ -335,32 +408,36 @@ function renderTrendChart() {
 
 // ================= جدول الفصول =================
 function renderSemTable() {
-  const cum = cumulativeStats(S.state.semesters, S.state.scale, S.state.rawMethod);
+  const cum = cumNow();
   const tbody = $('semTable').querySelector('tbody');
   const tfoot = $('semTable').querySelector('tfoot');
   tbody.innerHTML = '';
   if (!cum.perSemester.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="empty">${t('noSemesters')}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="empty">${t('noSemesters')}</td></tr>`;
     tfoot.innerHTML = '';
     return;
   }
   cum.perSemester.forEach((p, i) => {
     const tr = document.createElement('tr');
     if (p.id === S.state.activeSemesterId) tr.classList.add('active');
-    tr.innerHTML = `<td>${i + 1}</td><td><strong>${escapeHtml(p.name)}</strong></td><td>${p.count}</td><td class="num">${p.credits}</td><td class="num">${fmt(p.gpa)}</td><td class="num">${fmt(p.cumulative)}</td>
+    const delta = p.delta == null ? '—' : `<span class="delta ${p.delta >= 0 ? 'up' : 'down'}">${p.delta >= 0 ? '+' : ''}${fmt(p.delta)}</span>`;
+    const goal = p.goal == null ? '—' : fmt(p.goal);
+    tr.innerHTML = `<td>${i + 1}</td><td><strong>${escapeHtml(p.name)}</strong></td><td>${p.count}</td><td class="num">${p.credits}</td><td class="num">${fmt(p.gpa)}</td><td class="num">${delta}</td><td class="num">${fmt(p.cumulative)}</td><td class="td-goal ${p.goal != null && p.gpa != null && p.gpa >= p.goal ? 'ok' : ''}">${goal}</td>
       <td><div class="actions">
         <button class="iconbtn" data-act="open" title="${t('edit')}"><svg class="ic"><use href="#i-edit"/></svg></button>
+        <button class="iconbtn" data-act="dup" title="${t('duplicateSemester')}"><svg class="ic"><use href="#i-copy"/></svg></button>
         <button class="iconbtn" data-act="up" ${i === 0 ? 'disabled' : ''}><svg class="ic"><use href="#i-up"/></svg></button>
         <button class="iconbtn" data-act="down" ${i === cum.perSemester.length - 1 ? 'disabled' : ''}><svg class="ic"><use href="#i-down"/></svg></button>
         <button class="iconbtn danger" data-act="del" title="${t('deleteSemester')}"><svg class="ic"><use href="#i-trash"/></svg></button>
       </div></td>`;
     tr.querySelector('[data-act="open"]').onclick = () => { S.setActive(p.id); location.hash = 'calc'; };
+    tr.querySelector('[data-act="dup"]').onclick = () => { S.duplicateSemester(p.id, t('semesterCopy', { name: p.name })); };
     tr.querySelector('[data-act="up"]').onclick = () => S.moveSemester(p.id, -1);
     tr.querySelector('[data-act="down"]').onclick = () => S.moveSemester(p.id, 1);
     tr.querySelector('[data-act="del"]').onclick = () => deleteSemester(p.id);
     tbody.appendChild(tr);
   });
-  tfoot.innerHTML = `<tr><td colspan="3">${t('cumulativeGPA')}</td><td class="num">${cum.credits}</td><td></td><td class="num">${fmt(cum.gpa)}</td><td></td></tr>`;
+  tfoot.innerHTML = `<tr><td colspan="3">${t('cumulativeGPA')}</td><td class="num">${cum.credits}</td><td></td><td></td><td class="num">${fmt(cum.gpa)}</td><td colspan="2"></td></tr>`;
 }
 
 async function deleteSemester(id) {
@@ -369,23 +446,87 @@ async function deleteSemester(id) {
   if (res) toast(t('deleted'), { action: t('undo'), onAction: () => S.restoreSemester(res.removed, res.idx) });
 }
 
-function addSemester() {
-  const n = S.state.semesters.length + 1;
-  S.addSemester(t('defaultSemesterName', { n }));
-  if (currentView !== 'calc') location.hash = 'calc';
-  setTimeout(() => { $('semName').focus(); $('semName').select(); }, 50);
+// ---- فصل جديد (نافذة الترم/السنة) ----
+function guessNextTerm() {
+  const now = new Date();
+  const m = now.getMonth();
+  const term = m >= 8 || m <= 0 ? 'fall' : m <= 4 ? 'spring' : 'summer';
+  return { term, year: now.getFullYear() };
+}
+function openNewSemModal() {
+  const g = guessNextTerm();
+  $('nsTerm').value = g.term; $('nsYear').value = g.year; $('nsGoal').value = '';
+  const sync = () => { $('nsName').value = t('termName', { term: t('termNames.' + $('nsTerm').value), year: $('nsYear').value }); };
+  $('nsTerm').onchange = sync; $('nsYear').oninput = sync; sync();
+  openModal('newSemModal');
+  setTimeout(() => $('nsName').select(), 30);
+  $('newSemForm').onsubmit = (e) => {
+    e.preventDefault();
+    const name = $('nsName').value.trim() || t('defaultSemesterName', { n: S.state.semesters.length + 1 });
+    const goal = $('nsGoal').value === '' ? null : Number($('nsGoal').value);
+    closeModal('newSemModal');
+    S.addSemester(name, goal);
+    if (currentView !== 'calc') location.hash = 'calc';
+  };
 }
 
-function addCourse() {
+function addCourse(mode) {
   const sem = S.activeSemester();
-  if (!sem) { addSemester(); }
-  const c = S.addCourse(S.state.activeSemesterId);
+  if (!sem) { openNewSemModal(); return; }
+  const c = S.addCourse(S.state.activeSemesterId, mode);
   if (c) setTimeout(() => { const row = document.querySelector(`.course-row[data-id="${c.id}"] .c-name`); if (row) row.focus(); }, 30);
+}
+
+// ---- تفاصيل المادة ----
+function openCourseModal(sem, courseId) {
+  const c = currentCourse(sem, courseId);
+  if (!c) return;
+  $('cmTitle').textContent = `${c.name || t('course')} — ${sem.name}`;
+  $('cmCategory').value = c.category || '';
+  $('cmNote').value = c.note || '';
+  // المواد السابقة (في فصول قبل هذا الفصل) المرشحة للإعادة
+  const idx = S.state.semesters.indexOf(sem);
+  const opts = [`<option value="">${t('retakeNone')}</option>`];
+  for (let i = 0; i < idx; i++) {
+    for (const o of S.state.semesters[i].courses) {
+      if (!isGraded(o)) continue;
+      const same = o.name.trim() && o.name.trim().toLowerCase() === c.name.trim().toLowerCase();
+      opts.push(`<option value="${o.id}" ${c.retakeOf === o.id ? 'selected' : ''}>${same ? '★ ' : ''}${escapeHtml(o.name || '—')} (${escapeHtml(o.mode === 'raw' ? o.rawScore + '/' + o.rawTotal : o.grade)}) — ${escapeHtml(S.state.semesters[i].name)}</option>`);
+    }
+  }
+  $('cmRetake').innerHTML = opts.join('');
+  $('cmRetake').disabled = opts.length === 1;
+  const patch = (p) => S.updateCourse(sem.id, c.id, p);
+  $('cmCategory').onchange = e => patch({ category: e.target.value });
+  $('cmNote').oninput = e => patch({ note: e.target.value });
+  $('cmRetake').onchange = e => patch({ retakeOf: e.target.value || null });
+  $('cmUp').onclick = () => S.moveCourse(sem.id, c.id, -1);
+  $('cmDown').onclick = () => S.moveCourse(sem.id, c.id, 1);
+  openModal('courseModal');
+}
+
+// ---- لصق مواد ----
+function openPasteModal() {
+  const sem = S.activeSemester();
+  if (!sem) { openNewSemModal(); return; }
+  $('pasteText').value = '';
+  $('pastePreview').textContent = '';
+  openModal('pasteModal');
+  setTimeout(() => $('pasteText').focus(), 30);
+  const preview = () => { const rows = parseBulk($('pasteText').value, S.state.scale); $('pastePreview').textContent = rows.length ? t('pasteAdded', { n: rows.length }).replace(/^[^0-9]*/, '') && `${rows.length} ✓` : ''; return rows; };
+  $('pasteText').oninput = preview;
+  $('pasteAdd').onclick = () => {
+    const rows = preview();
+    if (!rows.length) { toast(t('pasteNone'), { type: 'err' }); return; }
+    S.addCourses(sem.id, rows);
+    closeModal('pasteModal');
+    toast(t('pasteAdded', { n: rows.length }), { type: 'ok' });
+  };
 }
 
 // ================= المخطِّط =================
 function renderPlanner() {
-  const cum = cumulativeStats(S.state.semesters, S.state.scale, S.state.rawMethod);
+  const cum = cumNow();
   const max = S.state.scale.max;
   const target = Number($('targetGpa').value);
   const planned = Number($('plannedCredits').value);
@@ -416,6 +557,7 @@ function renderRetake() {
   const options = [];
   for (const sem of S.state.semesters) {
     for (const c of sem.courses) {
+      if (!isGraded(c)) continue;
       const p = coursePoints(c, S.state.scale, S.state.rawMethod);
       const cr = Number(c.credits);
       if (p == null || !(cr > 0)) continue;
@@ -429,12 +571,54 @@ function renderRetake() {
   if (!options.length) { box.className = 'result-box'; box.innerHTML = `<p>${t('retakeNoCourses')}</p>`; return; }
   const chosen = options.find(o => o.id === sel.value) || options[0];
   const newPoints = pointsMap(S.state.scale)[gsel.value];
-  const cum = cumulativeStats(S.state.semesters, S.state.scale, S.state.rawMethod);
+  const cum = cumNow();
   const after = retakeEffect(cum, chosen.points, newPoints, chosen.credits);
   const delta = after - cum.gpa;
   box.className = 'result-box ' + (delta > 0.0001 ? 'ok' : delta < -0.0001 ? 'bad' : '');
   box.innerHTML = `<span class="kpi-label">${t('retakeResult')}</span><span class="big">${fmt(after)}</span>
     <p>${fmt(cum.gpa)} → ${fmt(after)} <span class="delta ${delta >= 0 ? 'up' : 'down'}">(${delta >= 0 ? '+' : ''}${fmt(delta)})</span></p>`;
+}
+
+// ---- ماذا لو ----
+let whatif = {}; // courseId -> grade override (letter key) أو نقاط
+function renderWhatIf(rebuild) {
+  const sem = S.activeSemester();
+  const wrap = $('whatifRows');
+  if (!sem) { wrap.innerHTML = `<p class="muted">${t('plannerNoData')}</p>`; $('whatifSem').textContent = '—'; $('whatifCum').textContent = '—'; return; }
+  if (rebuild) {
+    wrap.innerHTML = '';
+    for (const c of sem.courses) {
+      if (!isGraded(c)) continue;
+      const p = coursePoints(c, S.state.scale, S.state.rawMethod);
+      const row = document.createElement('div');
+      row.className = 'whatif-row' + (whatif[c.id] != null ? ' changed' : '');
+      row.dataset.id = c.id;
+      row.innerHTML = `<div><strong>${escapeHtml(c.name) || '—'}</strong><div class="orig">${escapeHtml(c.mode === 'raw' ? c.rawScore + '/' + c.rawTotal : c.grade)} · ${escapeHtml(c.credits)} ${t('creditsShort')}</div></div>
+        <select>${gradeOptions(whatif[c.id] ?? bestLetter(p))}</select><span class="pts">${fmt(p)}</span>`;
+      row.querySelector('select').onchange = (e) => { whatif[c.id] = e.target.value; row.classList.add('changed'); renderWhatIf(false); };
+      wrap.appendChild(row);
+    }
+    if (!wrap.children.length) wrap.innerHTML = `<p class="muted">${t('addCourses')}</p>`;
+  }
+  // حساب بالسيناريو
+  const map = pointsMap(S.state.scale);
+  const semCopy = { ...sem, courses: sem.courses.map(c => (whatif[c.id] != null && isGraded(c) ? { ...c, mode: 'letter', grade: whatif[c.id] } : c)) };
+  const others = S.state.semesters.map(s => (s.id === sem.id ? semCopy : s));
+  const st = semesterStats(semCopy, S.state.scale, S.state.rawMethod);
+  const cum = cumulativeStats(others, S.state.scale, S.state.rawMethod, S.state.retakePolicy);
+  const real = cumNow();
+  const realSem = real.perSemester.find(p => p.id === sem.id);
+  const dSem = realSem && realSem.gpa != null && st.gpa != null ? st.gpa - realSem.gpa : 0;
+  const dCum = real.gpa != null && cum.gpa != null ? cum.gpa - real.gpa : 0;
+  $('whatifSem').innerHTML = `${fmt(st.gpa)} <small class="delta ${dSem >= 0 ? 'up' : 'down'}" style="font-size:.8rem">(${dSem >= 0 ? '+' : ''}${fmt(dSem)})</small>`;
+  $('whatifCum').innerHTML = `${fmt(cum.gpa)} <small class="delta ${dCum >= 0 ? 'up' : 'down'}" style="font-size:.8rem">(${dCum >= 0 ? '+' : ''}${fmt(dCum)})</small>`;
+  void map;
+}
+function bestLetter(p) {
+  if (p == null) return S.state.scale.grades[0].key;
+  let best = null;
+  for (const g of S.state.scale.grades) if (best == null || Math.abs(g.points - p) < Math.abs(best.points - p)) best = g;
+  return best.key;
 }
 
 // ================= الإعدادات =================
@@ -459,11 +643,18 @@ function renderScaleEditor() {
     tbody.appendChild(tr);
   });
   $('rawMethod').value = S.state.rawMethod;
+  $('retakePolicy').value = S.state.retakePolicy;
 }
 function markCustom() { editingScale.id = 'custom'; $('scalePreset').value = 'custom'; }
 
 function renderSettings() {
   $('studentName').value = S.state.studentName;
+  $('university').value = S.state.university;
+  $('major').value = S.state.major;
+  $('degreeCredits').value = S.state.degreeCredits || '';
+  $('maxCredits').value = S.state.maxCredits || '';
+  $('honorsThreshold').value = S.state.honorsThreshold || '';
+  $('probationThreshold').value = S.state.probationThreshold || '';
   const u = cloud.user();
   $('cloudText').textContent = u ? `${t('cloudSignedIn')} (${u.email || ''})` : t('cloudSignedOut');
   $('cloudAuthBtn').textContent = u ? t('logout') : t('login');
@@ -607,6 +798,30 @@ async function importFile(file) {
   } catch { toast(t('importBad'), { type: 'err' }); }
 }
 
+async function shareImage() {
+  try {
+    const { blob, url } = await renderShareCard();
+    $('shareImg').src = url;
+    $('shareImgDownload').href = url;
+    $('sharePreview').hidden = false;
+    const nat = $('shareImgNative');
+    const file = new File([blob], 'gpa.png', { type: 'image/png' });
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      nat.hidden = false;
+      nat.onclick = () => navigator.share({ files: [file], title: t('appName') }).catch(() => {});
+    } else nat.hidden = true;
+    $('sharePreview').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    toast(t('imageReady'), { type: 'ok' });
+  } catch (e) { console.error(e); toast(t('imageFail'), { type: 'err' }); }
+}
+
+function loadDemo() {
+  S.loadDemo(t('demo'));
+  editingScale = null;
+  toast(t('demoLoaded'), { type: 'ok', ms: 5000 });
+  if (currentView !== 'calc') location.hash = 'calc';
+}
+
 // ================= ربط الأحداث =================
 function bind() {
   window.addEventListener('hashchange', route);
@@ -615,19 +830,23 @@ function bind() {
 
   $('themeBtn').onclick = () => { S.setSetting('theme', effectiveTheme() === 'dark' ? 'light' : 'dark'); applyTheme(); };
   $('langBtn').onclick = () => { S.setSetting('lang', S.state.lang === 'ar' ? 'en' : 'ar'); applyLang(); };
+  $('undoBtn').onclick = () => { if (S.undo()) toast(t('undone')); };
+  $('redoBtn').onclick = () => { if (S.redo()) toast(t('redone')); };
 
-  $('newSemBtn').onclick = addSemester;
-  $('newSemBtn2').onclick = addSemester;
-  $('firstSemBtn').onclick = addSemester;
+  $('newSemBtn').onclick = openNewSemModal;
+  $('newSemBtn2').onclick = openNewSemModal;
+  $('firstSemBtn').onclick = openNewSemModal;
+  $('demoBtn').onclick = loadDemo;
+  $('demoBtn2').onclick = async () => { if (!S.hasData() || await confirmDialog(t('importConfirm'))) loadDemo(); };
   $('addCourseBtn').onclick = () => addCourse();
+  $('pasteBtn').onclick = openPasteModal;
   $('semName').addEventListener('change', e => S.renameSemester(S.state.activeSemesterId, e.target.value));
   $('semName').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
   document.querySelectorAll('#modeSeg button').forEach(b => {
     b.onclick = () => {
-      const mode = b.dataset.mode;
       const sem = S.activeSemester();
       if (!sem) return;
-      S.switchSemesterMode(sem.id, mode, (c, m) => ({ ...c, ...convertCourse(c, m) }));
+      S.switchSemesterMode(sem.id, b.dataset.mode, (c, m) => ({ ...c, ...convertCourse(c, m) }));
     };
   });
 
@@ -640,6 +859,17 @@ function bind() {
     const name = await promptDialog(t('rename'), sem.name);
     if (name) S.renameSemester(sem.id, name);
   };
+  menu.querySelector('[data-act="goal"]').onclick = async () => {
+    const sem = S.activeSemester(); if (!sem) return;
+    const v = await promptDialog(t('semesterGoal'), sem.goal == null ? '' : sem.goal, 'number');
+    if (v === null) return;
+    S.updateSemester(sem.id, { goal: v === '' ? null : Number(v) });
+  };
+  menu.querySelector('[data-act="duplicate"]').onclick = () => { const sem = S.activeSemester(); if (sem) S.duplicateSemester(sem.id, t('semesterCopy', { name: sem.name })); };
+  menu.querySelector('[data-act="paste"]').onclick = openPasteModal;
+  ['name', 'grade', 'credits'].forEach(by => {
+    menu.querySelector(`[data-act="sort-${by}"]`).onclick = () => { const sem = S.activeSemester(); if (sem) S.sortCourses(sem.id, by, (c) => (isGraded(c) ? coursePoints(c, S.state.scale, S.state.rawMethod) : null)); };
+  });
   menu.querySelector('[data-act="clear"]').onclick = async () => {
     const sem = S.activeSemester(); if (!sem || !sem.courses.length) return;
     if (!(await confirmDialog(t('confirmClear')))) return;
@@ -652,10 +882,15 @@ function bind() {
   ['targetGpa', 'plannedCredits', 'assumedGpa'].forEach(id => $(id).addEventListener('input', renderPlanner));
   $('retakeCourse').onchange = renderRetake;
   $('retakeGrade').onchange = renderRetake;
+  $('whatifReset').onclick = () => { whatif = {}; renderWhatIf(true); };
+
+  // الأدوات
+  initTools();
 
   // التقرير
   $('printBtn').onclick = () => { renderReport($('reportBody')); window.print(); };
   window.addEventListener('beforeprint', () => renderReport($('reportBody')));
+  $('shareImgBtn').onclick = shareImage;
   $('csvBtn').onclick = exportCSV;
   $('jsonBtn').onclick = exportJSON;
   $('jsonBtn2').onclick = exportJSON;
@@ -685,13 +920,17 @@ function bind() {
   };
   $('resetScaleBtn').onclick = () => { editingScale = presetScale('egypt4'); renderScaleEditor(); };
   $('rawMethod').onchange = (e) => S.setSetting('rawMethod', e.target.value);
+  $('retakePolicy').onchange = (e) => S.setSetting('retakePolicy', e.target.value);
   $('studentName').addEventListener('change', e => S.setSetting('studentName', e.target.value.trim()));
+  $('university').addEventListener('change', e => S.setSetting('university', e.target.value.trim()));
+  $('major').addEventListener('change', e => S.setSetting('major', e.target.value.trim()));
+  ['degreeCredits', 'maxCredits', 'honorsThreshold', 'probationThreshold'].forEach(id => $(id).addEventListener('change', e => S.setSetting(id, e.target.value === '' ? 0 : Number(e.target.value))));
   $('clearAllBtn').onclick = async () => {
     if (!(await confirmDialog(t('confirmClearAll')))) return;
     const next = S.defaultState();
     next.lang = S.state.lang; next.theme = S.state.theme; next.scale = S.state.scale;
     S.replaceState(next, 'clear');
-    toast(t('deleted'));
+    toast(t('deleted'), { action: t('undo'), onAction: () => S.undo() });
   };
 
   // النوافذ
@@ -700,8 +939,11 @@ function bind() {
     m.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => closeModal(m.id); });
   });
   document.addEventListener('keydown', e => {
+    const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName);
     if (e.key === 'Escape') { document.querySelectorAll('.modal-bg:not([hidden])').forEach(m => { if (m.id !== 'mergeModal') closeModal(m.id); }); $('assistantWindow').hidden = true; }
     if (e.ctrlKey && e.key === 'Enter' && currentView === 'calc') { e.preventDefault(); addCourse(); }
+    if (e.ctrlKey && !e.shiftKey && (e.key === 'z' || e.key === 'Z') && !(inField && e.target.tagName === 'TEXTAREA')) { e.preventDefault(); if (S.undo()) toast(t('undone')); else toast(t('nothingToUndo')); }
+    if (e.ctrlKey && ((e.shiftKey && (e.key === 'z' || e.key === 'Z')) || e.key === 'y' || e.key === 'Y')) { e.preventDefault(); if (S.redo()) toast(t('redone')); }
     if (e.ctrlKey && (e.key === 's' || e.key === 'S')) {
       e.preventDefault(); S.persist();
       if (cloud.user()) cloud.push().then(() => toast(t('saved'), { type: 'ok' })).catch(() => toast(t('cloudError'), { type: 'err' }));
@@ -711,14 +953,28 @@ function bind() {
 
   // الاستماع للحالة
   S.subscribe((state, reason) => {
+    renderUndo();
     if (reason === 'course:update') {
       const sem = S.activeSemester();
       renderSummary();
       if (sem) document.querySelectorAll('.course-row').forEach(row => { const c = sem.courses.find(x => x.id === row.dataset.id); if (c) updateRowPoints(row, c); });
+      // تحديث شارات التفاصيل بدون إعادة بناء
+      if (sem && !$('courseModal').hidden) {
+        document.querySelectorAll('.course-row').forEach(row => {
+          const c = sem.courses.find(x => x.id === row.dataset.id); if (!c) return;
+          const meta = [];
+          if (c.retakeOf) meta.push(`<span class="badge">${t('retakeBadge')}</span>`);
+          if (c.category) meta.push(`<span class="badge cat">${t('categories.' + c.category)}</span>`);
+          if (c.note) meta.push(`<span class="note-txt">${escapeHtml(c.note)}</span>`);
+          row.querySelector('.name-meta').innerHTML = meta.join('');
+          row.querySelector('[data-act="info"]').classList.toggle('has-note', !!(c.note || c.category || c.retakeOf));
+        });
+      }
       return;
     }
-    if (reason === 'semester:rename') { renderSemChips(); const sem = S.activeSemester(); if (sem && $('semName').value !== sem.name) $('semName').value = sem.name; if (currentView === 'semesters') renderSemTable(); return; }
-    if (reason === 'scale' || reason === 'setting:rawMethod' || reason === 'cloud:pull' || reason === 'import' || reason === 'clear' || reason === 'replace') editingScale = null;
+    if (reason === 'semester:update') { renderSemChips(); renderSummary(); const sem = S.activeSemester(); if (sem && $('semName').value !== sem.name) $('semName').value = sem.name; if (currentView === 'semesters') renderSemTable(); return; }
+    if (['scale', 'setting:rawMethod', 'cloud:pull', 'import', 'clear', 'replace', 'undo', 'redo'].includes(reason)) { editingScale = null; whatif = {}; }
+    if (reason === 'course:move' && !$('courseModal').hidden) { renderEditor(); renderSummary(); return; }
     renderAll();
   });
 }
@@ -753,3 +1009,4 @@ function boot() {
 }
 
 boot();
+void destroyInsightsCharts; void download;

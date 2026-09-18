@@ -1,6 +1,6 @@
 // Service worker: يخزّن ملفات الموقع عشان يشتغل بدون إنترنت.
 // غيّر رقم النسخة مع كل نشر عشان الكاش يتجدد.
-const VERSION = 'gpa-v2.0.0';
+const VERSION = 'gpa-v2.1.0';
 const ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,9 @@ const ASSETS = [
   './js/cloud.js',
   './js/export.js',
   './js/assistant.js',
+  './js/insights.js',
+  './js/tools.js',
+  './js/share.js',
   './manifest.webmanifest',
   './icons/icon.svg',
 ];
@@ -23,7 +26,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())
+    caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== VERSION + '-ext').map(k => caches.delete(k)))).then(() => self.clients.claim())
   );
 });
 
