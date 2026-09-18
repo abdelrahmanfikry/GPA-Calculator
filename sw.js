@@ -1,6 +1,6 @@
 // Service worker: يخزّن ملفات الموقع عشان يشتغل بدون إنترنت.
 // غيّر رقم النسخة مع كل نشر عشان الكاش يتجدد.
-const VERSION = 'gpa-v2.1.0';
+const VERSION = 'gpa-v2.2.0';
 const ASSETS = [
   './',
   './index.html',
@@ -16,6 +16,10 @@ const ASSETS = [
   './js/insights.js',
   './js/tools.js',
   './js/share.js',
+  './js/schedule.js',
+  './js/plan.js',
+  './js/export-more.js',
+  './css/features.css',
   './manifest.webmanifest',
   './icons/icon.svg',
 ];

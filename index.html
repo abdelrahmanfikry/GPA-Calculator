@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>حاسبة المعدل — GPA Calculator</title>
-  <meta name="description" content="احسب معدلك الفصلي والتراكمي، خطّط لهدفك، واحفظ سجلك الأكاديمي. Semester & cumulative GPA calculator with planner, insights, reports and cloud sync.">
+  <meta name="description" content="احسب معدلك الفصلي والتراكمي، خطّط لهدفك، تابع جدولك ومهامك وغيابك، واحفظ سجلك الأكاديمي. GPA calculator with planner, schedule, tasks, insights, reports and cloud sync.">
   <meta name="theme-color" content="#1d4ed8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b1220" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="manifest.webmanifest">
@@ -14,8 +14,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/features.css">
   <script>
-    // نطبّق المظهر قبل الرسم عشان مفيش وميض
     (function () {
       try {
         var s = JSON.parse(localStorage.getItem('gpa.v2') || '{}');
@@ -28,6 +28,7 @@
   </script>
 </head>
 <body>
+  <a href="#main" class="skip-link" data-i18n="a11ySkip">تخطّي إلى المحتوى</a>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <symbol id="i-cap" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3 1 9l11 6 9-4.9V17h2V9L12 3zm-7 9.2V16c0 1.7 3.1 4 7 4s7-2.3 7-4v-3.8l-7 3.8-7-3.8z"/></symbol>
@@ -62,8 +63,15 @@
       <symbol id="i-star" viewBox="0 0 24 24"><path fill="currentColor" d="m12 2 3 6.6 7 .9-5.2 4.9 1.4 7.1L12 18l-6.2 3.5 1.4-7.1L2 9.5l7-.9z"/></symbol>
       <symbol id="i-spark" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-6 4 4 4-7 5 5"/></symbol>
       <symbol id="i-tool" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M14.5 6.5a4 4 0 0 0 5 5L9 22l-3-3L16.5 8.5a4 4 0 0 0-2-2zM3 3l4 4"/></symbol>
+      <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3 10h18M8 3v4m8-4v4"/></symbol>
+      <symbol id="i-map" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14m6-12v14"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="9" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5M16 14.5c3 0 5.5 1.7 5.5 4.5"/></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/></symbol>
     </defs>
   </svg>
+
+  <div class="viewonly no-print" id="viewOnlyBar" hidden><svg class="ic"><use href="#i-info"/></svg><span data-i18n="viewOnly"></span><button class="btn btn-sm" id="viewExit" data-i18n="viewExit"></button></div>
 
   <!-- ===== الشريط العلوي ===== -->
   <header class="topbar">
@@ -71,12 +79,15 @@
       <a href="#calc" class="brand"><svg class="ic"><use href="#i-cap"/></svg><span data-i18n="appName">حاسبة المعدل</span></a>
       <nav class="mainnav" id="mainnav" aria-label="Main">
         <a href="#calc" data-view="calc" data-i18n="nav.calc">الحاسبة</a>
+        <a href="#schedule" data-view="schedule" data-i18n="nav_schedule">الجدول</a>
         <a href="#semesters" data-view="semesters" data-i18n="nav.semesters">الفصول</a>
         <a href="#insights" data-view="insights" data-i18n="nav.insights">الإحصائيات</a>
         <a href="#planner" data-view="planner" data-i18n="nav.planner">المخطِّط</a>
+        <a href="#plan" data-view="plan" data-i18n="nav_plan">خطة التخرج</a>
         <a href="#tools" data-view="tools" data-i18n="nav.tools">الأدوات</a>
         <a href="#report" data-view="report" data-i18n="nav.report">التقرير</a>
         <a href="#settings" data-view="settings" data-i18n="nav.settings">الإعدادات</a>
+        <a href="#admin" data-view="admin" data-i18n="nav_admin" id="adminNav" hidden>الإدارة</a>
       </nav>
       <div class="topbar-actions">
         <span class="sync" id="syncStatus" hidden><svg class="ic"><use href="#i-cloud"/></svg><span id="syncText"></span></span>
@@ -85,18 +96,18 @@
         <button class="iconbtn" id="themeBtn" data-i18n-title="theme" title="المظهر"><svg class="ic"><use href="#i-moon"/></svg></button>
         <button class="iconbtn" id="langBtn" data-i18n-title="lang" title="اللغة"><svg class="ic"><use href="#i-globe"/></svg><span class="lang-code" id="langCode">EN</span></button>
         <button class="btn btn-primary btn-sm" id="authBtn"><svg class="ic"><use href="#i-user"/></svg><span id="authBtnText" data-i18n="login">دخول</span></button>
-        <button class="iconbtn navtoggle" id="navToggle" aria-label="Menu"><svg class="ic"><use href="#i-menu"/></svg></button>
+        <button class="iconbtn navtoggle" id="navToggle" aria-label="Menu" aria-expanded="false" aria-controls="mainnav"><svg class="ic"><use href="#i-menu"/></svg></button>
       </div>
     </div>
   </header>
 
-  <main class="page">
+  <main class="page" id="main">
     <!-- ===== الحاسبة ===== -->
     <section class="view" id="view-calc">
       <div class="calc-grid">
         <div class="panel courses-panel">
           <div class="sem-bar">
-            <div class="sem-chips" id="semChips"></div>
+            <div class="sem-chips" id="semChips" role="tablist"></div>
             <button class="btn btn-ghost btn-sm" id="newSemBtn"><svg class="ic"><use href="#i-plus"/></svg><span data-i18n="newSemester">فصل جديد</span></button>
           </div>
 
@@ -111,15 +122,15 @@
 
           <div id="semBody">
             <div class="sem-head">
-              <input class="sem-name" id="semName" type="text" maxlength="80" data-i18n-ph="semesterNamePh" placeholder="اسم الفصل">
+              <input class="sem-name" id="semName" type="text" maxlength="80" data-i18n-ph="semesterNamePh" placeholder="اسم الفصل" aria-label="Semester name">
               <div class="seg" id="modeSeg" role="group">
                 <button data-mode="letter" data-i18n="modeShort.letter">رمز</button>
                 <button data-mode="numeric" data-i18n="modeShort.numeric">نقاط</button>
                 <button data-mode="raw" data-i18n="modeShort.raw">خام</button>
               </div>
               <div class="menu-wrap">
-                <button class="iconbtn" id="semMenuBtn" aria-haspopup="true"><svg class="ic"><use href="#i-dots"/></svg></button>
-                <div class="menu" id="semMenu" hidden>
+                <button class="iconbtn" id="semMenuBtn" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-dots"/></svg></button>
+                <div class="menu" id="semMenu" hidden role="menu">
                   <button data-act="rename"><svg class="ic"><use href="#i-edit"/></svg><span data-i18n="rename">إعادة تسمية</span></button>
                   <button data-act="goal"><svg class="ic"><use href="#i-target"/></svg><span data-i18n="semesterGoal">هدف الفصل</span></button>
                   <button data-act="duplicate"><svg class="ic"><use href="#i-copy"/></svg><span data-i18n="duplicateSemester">تكرار الفصل</span></button>
@@ -154,7 +165,7 @@
           </div>
         </div>
 
-        <aside class="panel summary-panel">
+        <aside class="panel summary-panel" aria-live="polite">
           <div class="gpa-hero" id="gpaHero">
             <span class="gpa-label" data-i18n="semesterGPA">معدل الفصل</span>
             <div class="gpa-big"><span id="semGpa">—</span><span class="gpa-max">/ <span id="scaleMax1">4</span></span></div>
@@ -176,8 +187,48 @@
             <div class="progress"><div class="progress-bar" id="degreeBar"></div></div>
             <p class="hint" id="degreeText"></p>
           </div>
+          <div class="degree" id="upcomingBox" hidden></div>
           <div class="mini-chart"><canvas id="miniChart" height="120"></canvas></div>
         </aside>
+      </div>
+    </section>
+
+    <!-- ===== الجدول ===== -->
+    <section class="view" id="view-schedule" hidden>
+      <div id="scheduleEmpty" class="panel empty-state" hidden>
+        <svg class="ic big"><use href="#i-cal"/></svg>
+        <p data-i18n="noSemesters"></p>
+        <button class="btn btn-primary" id="newSemBtn3"><svg class="ic"><use href="#i-plus"/></svg><span data-i18n="newSemester"></span></button>
+      </div>
+      <div id="scheduleBody">
+        <div class="sched-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h2><svg class="ic"><use href="#i-cal"/></svg> <span data-i18n="scheduleTitle"></span></h2>
+              <div class="sched-toolbar">
+                <label class="switch"><span data-i18n="weekStart"></span><select id="weekStartSel"><option value="6" data-i18n="days.6"></option><option value="0" data-i18n="days.0"></option><option value="1" data-i18n="days.1"></option></select></label>
+                <button class="btn btn-primary btn-sm" id="addSlotBtn"><svg class="ic"><use href="#i-plus"/></svg><span data-i18n="addSlot"></span></button>
+              </div>
+            </div>
+            <div class="now-box" id="nowBox"></div>
+            <div id="timetable" class="table-wrap"></div>
+            <div class="alerts" id="conflicts"></div>
+          </div>
+          <div class="stack">
+            <div class="panel">
+              <div class="panel-head">
+                <h2><svg class="ic"><use href="#i-check"/></svg> <span data-i18n="tasksTitle"></span></h2>
+                <button class="btn btn-primary btn-sm" id="addTaskBtn"><svg class="ic"><use href="#i-plus"/></svg><span data-i18n="addTask"></span></button>
+              </div>
+              <label class="switch" style="margin-bottom:.6rem"><input type="checkbox" id="notifyToggle"><svg class="ic"><use href="#i-bell"/></svg><span data-i18n="notifyTasks"></span></label>
+              <div id="taskGroups"></div>
+            </div>
+            <div class="panel">
+              <h2><svg class="ic"><use href="#i-users"/></svg> <span data-i18n="attendanceTitle"></span></h2>
+              <div id="attendanceList"></div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -207,6 +258,12 @@
     <!-- ===== الإحصائيات ===== -->
     <section class="view" id="view-insights" hidden>
       <div id="insightsBody"></div>
+      <div class="panel" id="cohortPanel">
+        <h2><svg class="ic"><use href="#i-users"/></svg> <span data-i18n="cohortTitle"></span></h2>
+        <p class="muted small" data-i18n="cohortIntro"></p>
+        <label class="switch"><input type="checkbox" id="cohortOptIn"><span data-i18n="cohortOptIn"></span></label>
+        <div id="cohortBody" style="margin-top:.75rem"></div>
+      </div>
     </section>
 
     <!-- ===== المخطِّط ===== -->
@@ -220,6 +277,7 @@
             <label><span data-i18n="plannedCredits">ساعات الفصل القادم</span><input type="number" id="plannedCredits" step="1" min="1" value="15"></label>
           </div>
           <div class="result-box" id="plannerResult"></div>
+          <p class="prob" id="plannerProb"></p>
           <div class="form-grid">
             <label><span data-i18n="assumedGPA">المعدل المتوقع لكل فصل قادم</span><input type="number" id="assumedGpa" step="0.01" min="0" value="3.8"></label>
           </div>
@@ -249,6 +307,42 @@
             <div class="kpi"><span class="kpi-label" data-i18n="whatifSem"></span><span class="kpi-value" id="whatifSem">—</span></div>
             <div class="kpi"><span class="kpi-label" data-i18n="whatifCum"></span><span class="kpi-value" id="whatifCum">—</span></div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== خطة التخرج ===== -->
+    <section class="view" id="view-plan" hidden>
+      <div class="panel">
+        <div class="panel-head">
+          <h2><svg class="ic"><use href="#i-map"/></svg> <span data-i18n="planTitle"></span></h2>
+          <div class="btn-row" style="margin:0">
+            <button class="btn btn-primary btn-sm" id="planAddBtn"><svg class="ic"><use href="#i-plus"/></svg><span data-i18n="planAdd"></span></button>
+            <button class="btn btn-sm" id="planPasteBtn"><svg class="ic"><use href="#i-paste"/></svg><span data-i18n="planPaste"></span></button>
+            <button class="btn btn-danger btn-sm" id="planClearBtn"><svg class="ic"><use href="#i-trash"/></svg><span data-i18n="planClear"></span></button>
+          </div>
+        </div>
+        <p class="muted small" data-i18n="planIntro"></p>
+        <div id="planEmpty" class="empty-inline" data-i18n="planEmpty" hidden></div>
+        <div id="planBody">
+          <div class="insight-grid" id="planKpis"></div>
+          <div class="progress" style="margin-bottom:1rem"><div class="progress-bar" id="planBar"></div></div>
+          <h3 data-i18n="planAvailable"></h3>
+          <div class="plan-avail" id="planAvailable"></div>
+          <div class="table-wrap">
+            <table class="table plan-table" id="planTableWrap">
+              <thead><tr><th data-i18n="planCode"></th><th data-i18n="planName"></th><th data-i18n="credits"></th><th data-i18n="planPrereqs"></th><th data-i18n="category"></th><th data-i18n="planTerms"></th><th data-i18n="standingLabel"></th></tr></thead>
+              <tbody id="planTable"></tbody>
+            </table>
+          </div>
+          <h3 style="margin-top:1.2rem" data-i18n="planGenerate"></h3>
+          <div class="form-grid">
+            <label><span data-i18n="planStartTerm"></span><select id="planStartTerm"><option value="fall" data-i18n="termNames.fall"></option><option value="spring" data-i18n="termNames.spring"></option><option value="summer" data-i18n="termNames.summer"></option></select></label>
+            <label><span data-i18n="yearLabel"></span><input type="number" id="planStartYear" min="2000" max="2100"></label>
+            <label><span data-i18n="planMaxCredits"></span><input type="number" id="planMaxCreditsIn" min="3" max="30"></label>
+            <label class="check-row" style="align-self:end"><input type="checkbox" id="planIncludeSummer"><span data-i18n="planIncludeSummer"></span></label>
+          </div>
+          <div id="planResult"></div>
         </div>
       </div>
     </section>
@@ -287,12 +381,15 @@
     <section class="view" id="view-report" hidden>
       <div class="toolbar no-print">
         <button class="btn btn-primary" id="printBtn"><svg class="ic"><use href="#i-print"/></svg><span data-i18n="printPdf">حفظ PDF / طباعة</span></button>
+        <button class="btn" id="pdfBtn"><svg class="ic"><use href="#i-download"/></svg><span data-i18n="pdfDirect"></span></button>
+        <button class="btn" id="xlsxBtn"><svg class="ic"><use href="#i-download"/></svg><span data-i18n="exportXlsx"></span></button>
         <button class="btn" id="shareImgBtn"><svg class="ic"><use href="#i-image"/></svg><span data-i18n="shareImage">مشاركة كصورة</span></button>
         <button class="btn" id="csvBtn"><svg class="ic"><use href="#i-download"/></svg><span data-i18n="exportCsv">تصدير CSV</span></button>
         <button class="btn" id="jsonBtn"><svg class="ic"><use href="#i-download"/></svg><span data-i18n="exportJson">نسخة احتياطية</span></button>
         <button class="btn" id="importBtn"><svg class="ic"><use href="#i-upload"/></svg><span data-i18n="importJson">استيراد</span></button>
         <input type="file" id="importFile" accept="application/json,.json" hidden>
         <button class="btn" id="shareBtn"><svg class="ic"><use href="#i-share"/></svg><span data-i18n="shareLink">رابط مشاركة</span></button>
+        <button class="btn" id="shortBtn"><svg class="ic"><use href="#i-link"/></svg><span data-i18n="shortLink"></span></button>
       </div>
       <div class="panel report" id="reportBody"></div>
       <div class="share-preview no-print" id="sharePreview" hidden><img id="shareImg" alt=""><div class="btn-row"><a class="btn btn-primary" id="shareImgDownload" download="gpa.png"><svg class="ic"><use href="#i-download"/></svg><span data-i18n="save">حفظ</span></a><button class="btn" id="shareImgNative" hidden><svg class="ic"><use href="#i-share"/></svg><span data-i18n="shareImage"></span></button></div></div>
@@ -345,6 +442,12 @@
               <label><span data-i18n="probationThreshold"></span><input type="number" id="probationThreshold" min="0" step="0.01"></label>
             </div>
           </div>
+          <div class="panel">
+            <h2><svg class="ic"><use href="#i-users"/></svg> <span data-i18n="profilesTitle"></span></h2>
+            <p class="muted small" data-i18n="profilesIntro"></p>
+            <div class="profile-list" id="profileList"></div>
+            <div class="btn-row"><button class="btn btn-sm" id="addProfileBtn"><svg class="ic"><use href="#i-plus"/></svg><span data-i18n="addProfile"></span></button></div>
+          </div>
         </div>
         <div class="stack">
           <div class="panel">
@@ -370,6 +473,11 @@
         </div>
       </div>
     </section>
+
+    <!-- ===== الإدارة ===== -->
+    <section class="view" id="view-admin" hidden>
+      <div class="panel"><h2 data-i18n="adminTitle"></h2><div id="adminBody"></div></div>
+    </section>
   </main>
 
   <footer class="footer no-print">
@@ -378,15 +486,15 @@
 
   <!-- ===== المساعد ===== -->
   <div class="assistant no-print" id="assistant">
-    <div class="assistant-window" id="assistantWindow" hidden>
+    <div class="assistant-window" id="assistantWindow" hidden role="dialog" aria-label="Assistant">
       <div class="assistant-head">
         <span><svg class="ic"><use href="#i-chat"/></svg> <span data-i18n="assistant">المساعد</span></span>
-        <button class="iconbtn" id="assistantClose"><svg class="ic"><use href="#i-close"/></svg></button>
+        <button class="iconbtn" id="assistantClose" data-i18n-title="close"><svg class="ic"><use href="#i-close"/></svg></button>
       </div>
-      <div class="assistant-msgs" id="assistantMsgs"></div>
+      <div class="assistant-msgs" id="assistantMsgs" aria-live="polite"></div>
       <div class="assistant-quick" id="assistantQuick"></div>
       <form class="assistant-input" id="assistantForm">
-        <input type="text" id="assistantInput" data-i18n-ph="assistantPh" autocomplete="off">
+        <input type="text" id="assistantInput" data-i18n-ph="assistantPh" autocomplete="off" aria-label="Question">
         <button type="submit" class="iconbtn" data-i18n-title="send"><svg class="ic"><use href="#i-send"/></svg></button>
       </form>
     </div>
@@ -395,14 +503,14 @@
 
   <!-- ===== النوافذ ===== -->
   <div class="modal-bg" id="authModal" hidden>
-    <div class="modal" role="dialog" aria-modal="true">
-      <button class="iconbtn modal-close" data-close><svg class="ic"><use href="#i-close"/></svg></button>
-      <h2 data-i18n="authTitle">تسجيل الدخول</h2>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+      <button class="iconbtn modal-close" data-close data-i18n-title="close"><svg class="ic"><use href="#i-close"/></svg></button>
+      <h2 id="authTitle" data-i18n="authTitle">تسجيل الدخول</h2>
       <p class="muted" data-i18n="authSub"></p>
       <form id="authForm">
         <label class="field"><span data-i18n="email">البريد</span><input type="email" id="authEmail" autocomplete="username" required></label>
         <label class="field"><span data-i18n="password">كلمة المرور</span><input type="password" id="authPassword" autocomplete="current-password" minlength="6"></label>
-        <p class="form-error" id="authError"></p>
+        <p class="form-error" id="authError" role="alert"></p>
         <div class="btn-row">
           <button type="submit" class="btn btn-primary" id="signInBtn" data-i18n="signIn">دخول</button>
           <button type="button" class="btn" id="signUpBtn" data-i18n="signUp">إنشاء حساب</button>
@@ -414,7 +522,7 @@
   </div>
 
   <div class="modal-bg" id="confirmModal" hidden>
-    <div class="modal modal-sm" role="alertdialog" aria-modal="true">
+    <div class="modal modal-sm" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
       <h3 id="confirmTitle"></h3>
       <p id="confirmText"></p>
       <div class="btn-row end">
@@ -425,9 +533,9 @@
   </div>
 
   <div class="modal-bg" id="promptModal" hidden>
-    <div class="modal modal-sm" role="dialog" aria-modal="true">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="promptTitle">
       <h3 id="promptTitle"></h3>
-      <form id="promptForm"><input type="text" id="promptInput" maxlength="80">
+      <form id="promptForm"><input type="text" id="promptInput" maxlength="80" aria-labelledby="promptTitle">
         <div class="btn-row end">
           <button type="button" class="btn" id="promptCancel" data-i18n="cancel">إلغاء</button>
           <button type="submit" class="btn btn-primary" data-i18n="save">حفظ</button>
@@ -474,9 +582,12 @@
       <button class="iconbtn modal-close" data-close><svg class="ic"><use href="#i-close"/></svg></button>
       <h3 data-i18n="details"></h3>
       <p class="muted" id="cmTitle"></p>
-      <label class="field"><span data-i18n="category"></span>
-        <select id="cmCategory"><option value="" data-i18n="categories."></option><option value="major" data-i18n="categories.major"></option><option value="elective" data-i18n="categories.elective"></option><option value="general" data-i18n="categories.general"></option></select>
-      </label>
+      <div class="form-grid">
+        <label><span data-i18n="planCourseCode"></span><input type="text" id="cmCode" maxlength="20"></label>
+        <label><span data-i18n="category"></span>
+          <select id="cmCategory"><option value="" data-i18n="categories."></option><option value="major" data-i18n="categories.major"></option><option value="elective" data-i18n="categories.elective"></option><option value="general" data-i18n="categories.general"></option></select>
+        </label>
+      </div>
       <label class="field"><span data-i18n="retakeOf"></span><select id="cmRetake"></select></label>
       <label class="field"><span data-i18n="note"></span><textarea id="cmNote" rows="3" maxlength="300" data-i18n-ph="notePh"></textarea></label>
       <div class="btn-row">
@@ -484,6 +595,87 @@
         <button type="button" class="btn btn-sm" id="cmDown"><svg class="ic"><use href="#i-down"/></svg><span data-i18n="moveDown"></span></button>
         <span style="flex:1"></span>
         <button type="button" class="btn btn-primary" data-close data-i18n="ok"></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="slotModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true">
+      <button class="iconbtn modal-close" data-close><svg class="ic"><use href="#i-close"/></svg></button>
+      <h3 id="slotModalTitle"></h3>
+      <form id="slotForm">
+        <div class="form-grid">
+          <label><span data-i18n="slotCourse"></span><select id="slotCourse"></select></label>
+          <label><span data-i18n="slotTitle"></span><input type="text" id="slotTitle" maxlength="80"></label>
+          <label><span data-i18n="slotDay"></span><select id="slotDay"></select></label>
+          <label><span data-i18n="slotKind"></span><select id="slotKind"></select></label>
+          <label><span data-i18n="slotStart"></span><input type="time" id="slotStart" required></label>
+          <label><span data-i18n="slotEnd"></span><input type="time" id="slotEnd" required></label>
+          <label><span data-i18n="slotRoom"></span><input type="text" id="slotRoom" maxlength="40"></label>
+        </div>
+        <div class="btn-row end">
+          <button type="button" class="btn btn-danger" id="slotDelete" hidden data-i18n="remove"></button>
+          <span style="flex:1"></span>
+          <button type="button" class="btn" data-close data-i18n="cancel"></button>
+          <button type="submit" class="btn btn-primary" data-i18n="save"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="taskModal" hidden>
+    <div class="modal modal-sm" role="dialog" aria-modal="true">
+      <button class="iconbtn modal-close" data-close><svg class="ic"><use href="#i-close"/></svg></button>
+      <h3 id="taskModalTitle"></h3>
+      <form id="taskForm">
+        <label class="field"><span data-i18n="taskTitle"></span><input type="text" id="taskTitleIn" maxlength="120" required></label>
+        <div class="form-grid">
+          <label><span data-i18n="taskCourse"></span><select id="taskCourse"></select></label>
+          <label><span data-i18n="taskType"></span><select id="taskType"></select></label>
+          <label><span data-i18n="taskDue"></span><input type="date" id="taskDue"></label>
+        </div>
+        <div class="btn-row end">
+          <button type="button" class="btn" data-close data-i18n="cancel"></button>
+          <button type="submit" class="btn btn-primary" data-i18n="save"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="planItemModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true">
+      <button class="iconbtn modal-close" data-close><svg class="ic"><use href="#i-close"/></svg></button>
+      <h3 id="planItemTitle"></h3>
+      <form id="planItemForm">
+        <div class="form-grid">
+          <label><span data-i18n="planCode"></span><input type="text" id="piCode" maxlength="20"></label>
+          <label><span data-i18n="planName"></span><input type="text" id="piName" maxlength="120"></label>
+          <label><span data-i18n="credits"></span><input type="number" id="piCredits" min="0" step="0.5" value="3"></label>
+          <label><span data-i18n="planLevel"></span><input type="number" id="piLevel" min="0" step="1"></label>
+          <label><span data-i18n="category"></span><select id="piCategory"><option value="" data-i18n="categories."></option><option value="major" data-i18n="categories.major"></option><option value="elective" data-i18n="categories.elective"></option><option value="general" data-i18n="categories.general"></option></select></label>
+          <label><span data-i18n="planPrereqs"></span><input type="text" id="piPrereqs" placeholder="CS101 + MA102"></label>
+        </div>
+        <div class="check-row" style="margin:.5rem 0"><span data-i18n="planTerms"></span><label><input type="checkbox" id="pi_fall"><span data-i18n="termNames.fall"></span></label><label><input type="checkbox" id="pi_spring"><span data-i18n="termNames.spring"></span></label><label><input type="checkbox" id="pi_summer"><span data-i18n="termNames.summer"></span></label></div>
+        <div class="btn-row end">
+          <button type="button" class="btn btn-danger" id="planItemDelete" hidden data-i18n="remove"></button>
+          <span style="flex:1"></span>
+          <button type="button" class="btn" data-close data-i18n="cancel"></button>
+          <button type="submit" class="btn btn-primary" data-i18n="save"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="planPasteModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true">
+      <button class="iconbtn modal-close" data-close><svg class="ic"><use href="#i-close"/></svg></button>
+      <h3 data-i18n="planPaste"></h3>
+      <p class="muted small" data-i18n="planPasteHint"></p>
+      <textarea id="planPasteText" rows="8" data-i18n-ph="planPastePh"></textarea>
+      <p class="hint" id="planPastePreview"></p>
+      <div class="btn-row end">
+        <button type="button" class="btn" data-close data-i18n="cancel"></button>
+        <button type="button" class="btn btn-primary" id="planPasteAdd" data-i18n="add"></button>
       </div>
     </div>
   </div>

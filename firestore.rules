@@ -1,8 +1,12 @@
 // قواعد Firestore المقترحة لمشروع gpa-calculator-50a1f
 // انسخها في Firebase Console → Firestore Database → Rules → Publish
 //
-// المبدأ: كل مستخدم يقرأ ويكتب مستنده هو فقط (المعرّف = uid).
-// الموقع الجديد يكتب في results/{uid} (الحقل v2) والقديم كان يكتب results/{uid} و gradeScales/{uid}.
+// المجموعات:
+//   results/{uid}     بيانات كل مستخدم (v2 + profiles + الحقول القديمة) — صاحبها فقط
+//   gradeScales/{uid} سلم الدرجات القديم — صاحبه فقط
+//   shares/{code}     روابط المشاركة القصيرة — قراءة عامة، إنشاء للمسجّلين، بدون تعديل
+//   cohort/{uid}      مقارنة الدفعة المجهولة (معدل + ساعات فقط) — قراءة للمسجّلين، كتابة صاحبها
+//   meta/admins       { uids: [...] } قائمة المشرفين — قراءة للمسجّلين، بدون كتابة من العميل
 
 rules_version = '2';
 service cloud.firestore {
@@ -16,7 +20,27 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
 
-    // أي مجموعة أخرى ممنوعة
+    match /shares/{code} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() < 20000;
+      allow update, delete: if false;
+    }
+
+    match /cohort/{uid} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.gpa is number
+        && request.resource.data.credits is number
+        && request.resource.data.scaleMax is number;
+    }
+
+    match /meta/{doc} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

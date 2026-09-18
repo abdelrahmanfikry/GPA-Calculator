@@ -196,7 +196,7 @@ export function percentOf(gpa, max) {
 /** التقدير العام (نسبي على الحد الأقصى عشان يشتغل مع 4 و5) */
 export function standing(gpa, max) {
   if (gpa == null) return null;
-  const r = gpa / max;
+  const r = gpa / max + 1e-9;
   if (r >= 0.925) return 'excellent';
   if (r >= 0.75) return 'veryGood';
   if (r >= 0.625) return 'good';
@@ -363,4 +363,172 @@ export function parseBulk(text, scale) {
     }
   }
   return rows;
+}
+
+// ================= النجاح، الاحتمالات، خطة التخرج =================
+
+/** أقل نقاط للنجاح في السلم (أقل درجة موجبة) */
+export function passPoints(scale) {
+  const pos = scale.grades.filter(g => g.points > 0).map(g => g.points);
+  return pos.length ? Math.min(...pos) : 0;
+}
+
+/** هل المادة ناجحة (تُحسب ساعاتها للتخرج)؟ */
+export function coursePassed(course, scale, method) {
+  if (course.mode === 'w') return false;
+  if (course.mode === 'pf') return course.grade !== 'F';
+  const p = coursePoints(course, scale, method);
+  return p != null && p >= passPoints(scale);
+}
+
+/** دالة التوزيع التراكمي للتوزيع الطبيعي المعياري */
+export function normalCdf(z) {
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const d = 0.3989423 * Math.exp(-z * z / 2);
+  const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+  return z > 0 ? 1 - p : p;
+}
+
+/** احتمال تحقيق معدل مطلوب في الفصل القادم بناءً على متوسطك التاريخي وتذبذبك */
+export function probabilityReach(mean, sd, required, max) {
+  if (mean == null || required == null) return null;
+  if (required > max) return 0;
+  const s = Math.max(sd || 0, 0.12); // حد أدنى للتذبذب حتى لا يكون التوقع مطلقاً
+  return 1 - normalCdf((required - mean) / s);
+}
+
+/**
+ * حالة كل مادة في خطة التخرج بمقارنة الكود/الاسم مع المواد المسجلة.
+ * status: passed | inProgress | available | locked  (+ retake=true لو سبق الرسوب فيها)
+ */
+export function curriculumStatus(curriculum, semesters, scale, method, activeSemesterId) {
+  const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const byKey = new Map();
+  for (const sem of semesters) {
+    for (const c of sem.courses) {
+      const keys = [norm(c.code), norm(c.name)].filter(Boolean);
+      const passed = coursePassed(c, scale, method);
+      const graded = isGraded(c) ? coursePoints(c, scale, method) != null : c.mode === 'pf';
+      const inProgress = sem.id === activeSemesterId && !graded && c.mode !== 'w';
+      for (const k of keys) {
+        const prev = byKey.get(k);
+        const cur = { passed, inProgress, attempted: c.mode !== 'w', course: c, semester: sem };
+        if (!prev || (passed && !prev.passed) || (inProgress && !prev.passed)) byKey.set(k, cur);
+      }
+    }
+  }
+  const codeToItem = new Map(curriculum.map(it => [norm(it.code), it]));
+  const result = new Map();
+  const statusOf = (it) => {
+    const hit = byKey.get(norm(it.code)) || byKey.get(norm(it.name));
+    if (hit && hit.passed) return 'passed';
+    if (hit && hit.inProgress) return 'inProgress';
+    return hit && hit.attempted ? 'failed' : null;
+  };
+  for (const it of curriculum) result.set(it.id, { item: it, status: statusOf(it) });
+  for (const [, r] of result) {
+    if (r.status && r.status !== 'failed') continue;
+    const ok = r.item.prereqs.every(code => {
+      const pit = codeToItem.get(norm(code));
+      if (!pit) return true; // متطلب غير معرّف في الخطة → نتجاوزه
+      return result.get(pit.id).status === 'passed';
+    });
+    if (r.status === 'failed') r.retake = true;
+    r.status = ok ? 'available' : 'locked';
+  }
+  return result;
+}
+
+/**
+ * توزيع المواد المتبقية على فصول قادمة (greedy): يحترم المتطلبات السابقة،
+ * الحد الأقصى للساعات، والفصول التي تُطرح فيها المادة.
+ */
+export function planRemaining(curriculum, statusMap, { maxCredits = 18, startTerm = 'fall', startYear = new Date().getFullYear(), includeSummer = false, maxTerms = 16 } = {}) {
+  const norm = (s) => String(s || '').trim().toLowerCase();
+  const passed = new Set([...statusMap.values()].filter(r => r.status === 'passed').map(r => norm(r.item.code)));
+  const inProg = new Set([...statusMap.values()].filter(r => r.status === 'inProgress').map(r => norm(r.item.code)));
+  let remaining = [...statusMap.values()].filter(r => r.status !== 'passed' && r.status !== 'inProgress').map(r => r.item);
+  const order = includeSummer ? ['fall', 'spring', 'summer'] : ['fall', 'spring'];
+  let ti = Math.max(0, order.indexOf(startTerm));
+  let year = startYear;
+  const plan = [];
+  const done = new Set([...passed, ...inProg]);
+  const defined = (code) => curriculum.some(x => norm(x.code) === norm(code));
+  let guard = 0;
+  while (remaining.length && guard++ < maxTerms) {
+    const term = order[ti];
+    const cap = term === 'summer' ? Math.min(maxCredits, 9) : maxCredits;
+    const candidates = remaining
+      .filter(it => (!it.terms.length || it.terms.includes(term)) && it.prereqs.every(p => done.has(norm(p)) || !defined(p)))
+      .sort((a, b) => (a.level - b.level) || (prereqCount(b, curriculum) - prereqCount(a, curriculum)));
+    const picked = [];
+    let credits = 0;
+    for (const it of candidates) {
+      if (credits + it.credits > cap) continue;
+      picked.push(it); credits += it.credits;
+    }
+    plan.push({ term, year, courses: picked, credits });
+    for (const it of picked) done.add(norm(it.code));
+    remaining = remaining.filter(it => !picked.includes(it));
+    ti = (ti + 1) % order.length;
+    if (ti === 0) year++;
+  }
+  return { plan, unplaced: remaining };
+}
+/** كم مادة تعتمد على هذه المادة (لتقديمها في الترتيب) */
+function prereqCount(item, curriculum) {
+  const c = String(item.code).trim().toLowerCase();
+  return curriculum.filter(x => x.prereqs.some(p => String(p).trim().toLowerCase() === c)).length;
+}
+
+/** تحليل خطة مُلصقة: كل سطر "الكود, الاسم, الساعات, المتطلبات(مفصولة بـ +), التصنيف, الفصول, المستوى" */
+export function parseCurriculum(text) {
+  const out = [];
+  const catMap = { major: 'major', elective: 'elective', general: 'general', 'تخصص': 'major', 'اختياري': 'elective', 'عام': 'general', 'متطلب عام': 'general' };
+  const termMap = { fall: 'fall', spring: 'spring', summer: 'summer', 'خريف': 'fall', 'أول': 'fall', 'اول': 'fall', 'ربيع': 'spring', 'ثاني': 'spring', 'تاني': 'spring', 'صيف': 'summer', 'صيفي': 'summer' };
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const parts = line.split(/\t|,|;|\|/).map(s => s.trim());
+    if (parts.length < 2) continue;
+    const [code, name, credits, prereqs, category, terms, level] = parts;
+    out.push({
+      code, name, credits: Number(credits) || 3,
+      prereqs: prereqs ? prereqs.split(/\+|\/|&/).map(s => s.trim()).filter(Boolean) : [],
+      category: catMap[(category || '').trim().toLowerCase()] || catMap[(category || '').trim()] || '',
+      terms: terms ? terms.split(/\+|\//).map(s => s.trim().toLowerCase()).map(s => termMap[s]).filter(Boolean) : [],
+      level: Number(level) || 0,
+    });
+  }
+  return out;
+}
+
+// ================= الجدول والمهام =================
+export function slotMinutes(t) { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; }
+
+/** تعارضات الجدول: أزواج المحاضرات المتداخلة في نفس اليوم */
+export function scheduleConflicts(schedule) {
+  const out = [];
+  for (let i = 0; i < schedule.length; i++) for (let j = i + 1; j < schedule.length; j++) {
+    const a = schedule[i], b = schedule[j];
+    if (a.day !== b.day) continue;
+    if (slotMinutes(a.start) < slotMinutes(b.end) && slotMinutes(b.start) < slotMinutes(a.end)) out.push([a, b]);
+  }
+  return out;
+}
+
+/** المهام مصنّفة: متأخرة، اليوم، هذا الأسبوع، لاحقاً، بدون تاريخ، منجزة */
+export function groupTasks(tasks, today = new Date()) {
+  const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const day = (d) => { const x = new Date(d + 'T00:00:00'); return Math.round((x - t0) / 86400000); };
+  const g = { overdue: [], today: [], week: [], later: [], noDate: [], done: [] };
+  for (const t of tasks) {
+    if (t.done) { g.done.push(t); continue; }
+    if (!t.due) { g.noDate.push(t); continue; }
+    const n = day(t.due);
+    if (n < 0) g.overdue.push(t); else if (n === 0) g.today.push(t); else if (n <= 7) g.week.push(t); else g.later.push(t);
+  }
+  const byDue = (a, b) => (a.due || '9999').localeCompare(b.due || '9999');
+  for (const k of Object.keys(g)) g[k].sort(byDue);
+  return g;
 }

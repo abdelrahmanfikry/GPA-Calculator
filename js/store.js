@@ -1,7 +1,9 @@
 // طبقة البيانات: الحالة الواحدة للتطبيق + الحفظ المحلي + التراجع/الإعادة + الترحيل من الصيغة القديمة.
 import { presetScale, DEFAULT_SCALE_ID, normalizeScale, scaleFromLegacyPoints } from './scales.js';
 
-const KEY = 'gpa.v2';
+const BASE_KEY = 'gpa.v2';
+const PROFILES_KEY = 'gpa.profiles';
+let KEY = BASE_KEY;
 const listeners = new Set();
 const MODES = ['letter', 'numeric', 'raw', 'pf', 'w'];
 const CATEGORIES = ['', 'major', 'elective', 'general'];
@@ -12,12 +14,12 @@ export function uid() {
 
 export function emptyCourse(mode = 'letter', scale) {
   const first = scale && scale.grades.length ? scale.grades[0].key : 'A';
-  return { id: uid(), name: '', mode, grade: mode === 'letter' ? first : mode === 'pf' ? 'P' : '', credits: 3, rawScore: '', rawTotal: 100, category: '', note: '', retakeOf: null };
+  return { id: uid(), name: '', code: '', mode, grade: mode === 'letter' ? first : mode === 'pf' ? 'P' : '', credits: 3, rawScore: '', rawTotal: 100, category: '', note: '', retakeOf: null };
 }
 
 export function emptySemester(name) {
   const now = Date.now();
-  return { id: uid(), name, courses: [], goal: null, createdAt: now, updatedAt: now };
+  return { id: uid(), name, courses: [], goal: null, schedule: [], tasks: [], attendance: {}, createdAt: now, updatedAt: now };
 }
 
 export function defaultState() {
@@ -36,6 +38,10 @@ export function defaultState() {
     maxCredits: 18,            // تنبيه عند تجاوزها
     honorsThreshold: 3.5,
     probationThreshold: 2.0,
+    curriculum: [],            // خطة التخرج: مواد بمتطلبات سابقة
+    cohortOptIn: false,        // المشاركة في مقارنة الدفعة (مجهولة)
+    notifyTasks: false,        // تنبيهات المتصفح للمهام
+    weekStart: 6,              // السبت
     semesters: [],
     activeSemesterId: null,
     onboarded: false,
@@ -52,7 +58,7 @@ const MAX_HISTORY = 60;
 let lastSnapshot = null;
 let lastReason = '';
 let lastReasonAt = 0;
-const VOLATILE = new Set(['semester:active', 'setting:lang', 'setting:theme', 'setting:onboarded', 'undo', 'redo', 'cloud:pull']);
+const VOLATILE = new Set(['semester:active', 'setting:lang', 'setting:theme', 'setting:onboarded', 'undo', 'redo', 'cloud:pull', 'view', 'view:exit', 'profile:switch']);
 
 function snapshot() { return JSON.stringify(state); }
 
@@ -88,7 +94,28 @@ function notify(reason) {
   for (const fn of listeners) { try { fn(state, reason); } catch (e) { console.error(e); } }
 }
 
+let previewBackup = null;
+export function inPreview() { return previewBackup != null; }
+/** عرض حالة مشتركة مؤقتاً (قراءة فقط) بدون لمس بيانات المستخدم المحفوظة */
+export function enterPreview(next) {
+  if (previewBackup == null) previewBackup = snapshot();
+  const keep = { lang: state.lang, theme: state.theme };
+  state = sanitize(next); state.lang = keep.lang; state.theme = keep.theme;
+  ensureActive();
+  notify('view');
+}
+export function exitPreview() {
+  if (previewBackup == null) return;
+  const keep = { lang: state.lang, theme: state.theme };
+  state = sanitize(JSON.parse(previewBackup)); state.lang = keep.lang; state.theme = keep.theme;
+  previewBackup = null;
+  ensureActive();
+  lastSnapshot = snapshot();
+  notify('view:exit');
+}
+
 export function persist() {
+  if (previewBackup != null) return;
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* ممكن يكون ممنوع */ }
 }
 
@@ -113,6 +140,7 @@ export function commit(reason = 'change', { touch = true } = {}) {
 }
 
 export function load() {
+  KEY = keyFor(readProfiles().active);
   let raw = null;
   try { raw = localStorage.getItem(KEY); } catch { /* ignore */ }
   if (raw) {
@@ -151,6 +179,10 @@ export function sanitize(input) {
   s.probationThreshold = Number(s.probationThreshold) || 0;
   s.scale = s.scale && Array.isArray(s.scale.grades) && s.scale.grades.length ? normalizeScale(s.scale) : presetScale(DEFAULT_SCALE_ID);
   s.semesters = Array.isArray(s.semesters) ? s.semesters.map(sanitizeSemester).filter(Boolean) : [];
+  s.curriculum = Array.isArray(s.curriculum) ? s.curriculum.map(sanitizeCurriculumItem).filter(Boolean) : [];
+  s.cohortOptIn = !!s.cohortOptIn;
+  s.notifyTasks = !!s.notifyTasks;
+  s.weekStart = [0, 1, 6].includes(Number(s.weekStart)) ? Number(s.weekStart) : 6;
   s.onboarded = !!s.onboarded;
   s.updatedAt = Number(s.updatedAt) || 0;
   // روابط الإعادة لازم تشير لمواد موجودة
@@ -167,6 +199,9 @@ function sanitizeSemester(sem, i) {
     name: String(sem.name || `Semester ${i + 1}`).slice(0, 80),
     courses: Array.isArray(sem.courses) ? sem.courses.map(sanitizeCourse).filter(Boolean) : [],
     goal: sem.goal == null || sem.goal === '' || Number.isNaN(Number(sem.goal)) ? null : Number(sem.goal),
+    schedule: Array.isArray(sem.schedule) ? sem.schedule.map(sanitizeSlot).filter(Boolean) : [],
+    tasks: Array.isArray(sem.tasks) ? sem.tasks.map(sanitizeTask).filter(Boolean) : [],
+    attendance: sem.attendance && typeof sem.attendance === 'object' ? Object.fromEntries(Object.entries(sem.attendance).map(([k, v]) => [String(k), { absent: Math.max(0, Number(v && v.absent) || 0), max: Math.max(0, Number(v && v.max) || 0) }])) : {},
     createdAt: Number(sem.createdAt) || now,
     updatedAt: Number(sem.updatedAt) || now,
   };
@@ -178,6 +213,7 @@ function sanitizeCourse(c) {
   return {
     id: String(c.id || uid()),
     name: String(c.name || '').slice(0, 120),
+    code: String(c.code || '').slice(0, 20),
     mode,
     grade: c.grade == null ? '' : String(c.grade).slice(0, 12),
     credits: c.credits === '' || c.credits == null ? '' : Number(c.credits),
@@ -186,6 +222,32 @@ function sanitizeCourse(c) {
     category: CATEGORIES.includes(c.category) ? c.category : '',
     note: String(c.note || '').slice(0, 300),
     retakeOf: c.retakeOf ? String(c.retakeOf) : null,
+  };
+}
+
+function sanitizeSlot(x) {
+  if (!x || typeof x !== 'object') return null;
+  const day = Number(x.day);
+  if (Number.isNaN(day) || day < 0 || day > 6) return null;
+  const time = (v, d) => (/^\d{2}:\d{2}$/.test(String(v)) ? String(v) : d);
+  return { id: String(x.id || uid()), courseId: x.courseId ? String(x.courseId) : null, title: String(x.title || '').slice(0, 80), day, start: time(x.start, '09:00'), end: time(x.end, '10:00'), room: String(x.room || '').slice(0, 40), kind: ['lecture', 'section', 'lab', 'other'].includes(x.kind) ? x.kind : 'lecture' };
+}
+function sanitizeTask(x) {
+  if (!x || typeof x !== 'object') return null;
+  return { id: String(x.id || uid()), courseId: x.courseId ? String(x.courseId) : null, title: String(x.title || '').slice(0, 120), due: /^\d{4}-\d{2}-\d{2}$/.test(String(x.due)) ? String(x.due) : '', type: ['assignment', 'quiz', 'exam', 'project', 'other'].includes(x.type) ? x.type : 'assignment', done: !!x.done, createdAt: Number(x.createdAt) || Date.now() };
+}
+function sanitizeCurriculumItem(x) {
+  if (!x || typeof x !== 'object') return null;
+  const code = String(x.code || '').trim().slice(0, 20);
+  const name = String(x.name || '').trim().slice(0, 120);
+  if (!code && !name) return null;
+  return {
+    id: String(x.id || uid()), code, name,
+    credits: Math.max(0, Number(x.credits) || 0),
+    category: CATEGORIES.includes(x.category) ? x.category : '',
+    prereqs: Array.isArray(x.prereqs) ? x.prereqs.map(p => String(p).trim()).filter(Boolean).slice(0, 10) : [],
+    terms: Array.isArray(x.terms) ? x.terms.filter(t => ['fall', 'spring', 'summer'].includes(t)) : [],
+    level: Math.max(0, Number(x.level) || 0),
   };
 }
 
@@ -373,6 +435,118 @@ export function switchSemesterMode(semId, mode, converter) {
   commit('course:mode');
 }
 
+// ---------- الجدول ----------
+function semById(id) { return state.semesters.find(x => x.id === id); }
+
+export function addSlot(semId, slot) {
+  const s = semById(semId); if (!s) return null;
+  const x = sanitizeSlot({ ...slot, id: uid() }); if (!x) return null;
+  s.schedule.push(x); s.updatedAt = Date.now(); commit('schedule'); return x;
+}
+export function updateSlot(semId, slotId, patch) {
+  const s = semById(semId); const x = s && s.schedule.find(y => y.id === slotId); if (!x) return;
+  Object.assign(x, sanitizeSlot({ ...x, ...patch })); s.updatedAt = Date.now(); commit('schedule');
+}
+export function deleteSlot(semId, slotId) {
+  const s = semById(semId); if (!s) return;
+  s.schedule = s.schedule.filter(y => y.id !== slotId); s.updatedAt = Date.now(); commit('schedule');
+}
+
+// ---------- المهام ----------
+export function addTask(semId, task) {
+  const s = semById(semId); if (!s) return null;
+  const x = sanitizeTask({ ...task, id: uid(), createdAt: Date.now() }); if (!x) return null;
+  s.tasks.push(x); s.updatedAt = Date.now(); commit('tasks'); return x;
+}
+export function updateTask(semId, taskId, patch) {
+  const s = semById(semId); const x = s && s.tasks.find(y => y.id === taskId); if (!x) return;
+  Object.assign(x, sanitizeTask({ ...x, ...patch })); s.updatedAt = Date.now(); commit('tasks');
+}
+export function deleteTask(semId, taskId) {
+  const s = semById(semId); if (!s) return null;
+  const idx = s.tasks.findIndex(y => y.id === taskId); if (idx < 0) return null;
+  const [removed] = s.tasks.splice(idx, 1); s.updatedAt = Date.now(); commit('tasks'); return removed;
+}
+
+// ---------- الغياب ----------
+export function setAttendance(semId, courseId, patch) {
+  const s = semById(semId); if (!s) return;
+  const cur = s.attendance[courseId] || { absent: 0, max: 0 };
+  s.attendance[courseId] = { absent: Math.max(0, Number(patch.absent ?? cur.absent) || 0), max: Math.max(0, Number(patch.max ?? cur.max) || 0) };
+  s.updatedAt = Date.now(); commit('attendance');
+}
+
+// ---------- خطة التخرج ----------
+export function addCurriculumItem(item) {
+  const x = sanitizeCurriculumItem({ ...item, id: uid() }); if (!x) return null;
+  state.curriculum.push(x); commit('curriculum'); return x;
+}
+export function addCurriculumItems(list) {
+  let n = 0;
+  for (const it of list) { const x = sanitizeCurriculumItem({ ...it, id: uid() }); if (x) { state.curriculum.push(x); n++; } }
+  if (n) commit('curriculum');
+  return n;
+}
+export function updateCurriculumItem(id, patch) {
+  const x = state.curriculum.find(y => y.id === id); if (!x) return;
+  Object.assign(x, sanitizeCurriculumItem({ ...x, ...patch })); commit('curriculum');
+}
+export function deleteCurriculumItem(id) {
+  state.curriculum = state.curriculum.filter(y => y.id !== id); commit('curriculum');
+}
+export function clearCurriculum() { state.curriculum = []; commit('curriculum'); }
+
+// ---------- البروفايلات (أكثر من طالب/برنامج على نفس الجهاز) ----------
+function readProfiles() {
+  try { const p = JSON.parse(localStorage.getItem(PROFILES_KEY) || 'null'); if (p && Array.isArray(p.list) && p.list.length) return p; } catch { /* ignore */ }
+  return { active: 'main', list: [{ id: 'main', name: '' }] };
+}
+function writeProfiles(p) { try { localStorage.setItem(PROFILES_KEY, JSON.stringify(p)); } catch { /* ignore */ } }
+export function keyFor(id) { return id === 'main' ? BASE_KEY : BASE_KEY + '.' + id; }
+export function listProfiles() { return readProfiles().list; }
+export function activeProfileId() { return readProfiles().active; }
+export function addProfile(name) {
+  const p = readProfiles();
+  const id = uid();
+  p.list.push({ id, name: String(name || '').slice(0, 40) });
+  writeProfiles(p);
+  return id;
+}
+export function renameProfile(id, name) {
+  const p = readProfiles(); const x = p.list.find(y => y.id === id); if (!x) return;
+  x.name = String(name || '').slice(0, 40); writeProfiles(p); notify('profiles');
+}
+export function deleteProfile(id) {
+  if (id === 'main') return false;
+  const p = readProfiles();
+  p.list = p.list.filter(y => y.id !== id);
+  try { localStorage.removeItem(keyFor(id)); } catch { /* ignore */ }
+  if (p.active === id) { p.active = 'main'; writeProfiles(p); switchProfile('main'); }
+  else { writeProfiles(p); notify('profiles'); }
+  return true;
+}
+/** تبديل البروفايل النشط: يحفظ الحالي، يحمّل الآخر، ويبلّغ الواجهة كأنه استبدال كامل */
+export function switchProfile(id) {
+  const p = readProfiles();
+  if (!p.list.find(y => y.id === id)) return false;
+  persist();
+  p.active = id; writeProfiles(p);
+  KEY = keyFor(id);
+  const keep = { lang: state.lang, theme: state.theme };
+  history.length = 0; future.length = 0;
+  let raw = null;
+  try { raw = localStorage.getItem(KEY); } catch { /* ignore */ }
+  let next = null;
+  if (raw) { try { next = sanitize(JSON.parse(raw)); } catch { next = null; } }
+  state = next || defaultState();
+  state.lang = keep.lang; state.theme = keep.theme;
+  ensureActive();
+  lastSnapshot = snapshot();
+  persist();
+  notify('profile:switch');
+  return true;
+}
+
 export function setScale(scale) {
   state.scale = normalizeScale(scale);
   commit('scale');
@@ -408,6 +582,29 @@ export function loadDemo(names) {
   s.semesters[3].courses.push({ ...emptyCourse('pf', s.scale), name: c4[4], grade: 'P', credits: 1, category: 'general' });
   s.activeSemesterId = s.semesters[3].id;
   s.onboarded = true;
+  // جدول ومهام للفصل الأخير
+  const last = s.semesters[3];
+  const cid = (i) => last.courses[i].id;
+  last.schedule = [
+    { id: uid(), courseId: cid(0), day: 6, start: '09:00', end: '10:30', room: 'A101', kind: 'lecture', title: '' },
+    { id: uid(), courseId: cid(1), day: 6, start: '11:00', end: '12:30', room: 'B204', kind: 'lecture', title: '' },
+    { id: uid(), courseId: cid(2), day: 0, start: '10:00', end: '11:30', room: 'C12', kind: 'lecture', title: '' },
+    { id: uid(), courseId: cid(0), day: 1, start: '13:00', end: '14:30', room: 'Lab 3', kind: 'lab', title: '' },
+    { id: uid(), courseId: cid(3), day: 2, start: '09:00', end: '10:30', room: 'A105', kind: 'lecture', title: '' },
+    { id: uid(), courseId: cid(2), day: 3, start: '12:00', end: '13:30', room: 'C12', kind: 'section', title: '' },
+  ];
+  const d = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+  last.tasks = [
+    { id: uid(), courseId: cid(0), title: names.tasks[0], due: d(2), type: 'assignment', done: false, createdAt: Date.now() },
+    { id: uid(), courseId: cid(2), title: names.tasks[1], due: d(5), type: 'quiz', done: false, createdAt: Date.now() },
+    { id: uid(), courseId: cid(1), title: names.tasks[2], due: d(12), type: 'project', done: false, createdAt: Date.now() },
+    { id: uid(), courseId: cid(3), title: names.tasks[3], due: d(-3), type: 'assignment', done: true, createdAt: Date.now() },
+  ];
+  last.attendance = { [cid(0)]: { absent: 2, max: 4 }, [cid(1)]: { absent: 4, max: 4 }, [cid(2)]: { absent: 0, max: 3 } };
+  // خطة تخرج مبسّطة تطابق أسماء المواد التجريبية
+  const allNames = names.courses.flat();
+  s.curriculum = allNames.map((n, i) => ({ id: uid(), code: 'C' + String(101 + i), name: n, credits: 3, category: i % 5 === 2 ? 'elective' : i % 5 === 3 ? 'general' : 'major', prereqs: i >= 5 && i % 5 === 0 ? ['C' + String(101 + i - 5)] : [], terms: [], level: Math.floor(i / 5) + 1 }));
+  names.future.forEach((n, i) => s.curriculum.push({ id: uid(), code: 'C' + String(201 + i), name: n, credits: 3, category: 'major', prereqs: [i < 2 ? 'C116' : 'C201'], terms: i % 2 ? ['spring'] : ['fall'], level: 5 }));
   replaceState(s, 'import');
 }
 

@@ -1,0 +1,11 @@
+{
+  "name": "gpa-calculator",
+  "version": "2.2.0",
+  "private": true,
+  "type": "module",
+  "description": "حاسبة المعدل — GPA Calculator (static PWA)",
+  "scripts": {
+    "start": "python -m http.server 8091",
+    "test": "node --test tests/*.test.js"
+  }
+}

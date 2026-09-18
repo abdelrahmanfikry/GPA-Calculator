@@ -1,7 +1,7 @@
 // نقطة الدخول: ربط الحالة بالواجهة.
 import * as S from './store.js';
 import { PRESETS, presetScale, sortedGrades, pointsMap, normalizeScale } from './scales.js';
-import { coursePoints, coursePercent, letterForPercent, semesterStats, cumulativeStats, requiredGPA, creditsNeeded, retakeEffect, standing, percentOf, fmt, isGraded, replacedCourseIds, parseBulk } from './gpa.js';
+import { coursePoints, coursePercent, letterForPercent, semesterStats, cumulativeStats, requiredGPA, creditsNeeded, retakeEffect, standing, percentOf, fmt, isGraded, replacedCourseIds, parseBulk, trend, probabilityReach } from './gpa.js';
 import { t, setLang, getLang, applyTranslations } from './i18n.js';
 import * as cloud from './cloud.js';
 import { exportCSV, exportJSON, readJSONFile, shareURL, renderReport, escapeHtml, download } from './export.js';
@@ -9,9 +9,12 @@ import { answer } from './assistant.js';
 import { renderInsights, destroyInsightsCharts } from './insights.js';
 import { initTools, renderTools } from './tools.js';
 import { renderShareCard } from './share.js';
+import { initSchedule, renderSchedule, renderUpcoming, checkReminders } from './schedule.js';
+import { initPlan, renderPlan } from './plan.js';
+import { exportXLSX, exportPDF } from './export-more.js';
 
 const $ = (id) => document.getElementById(id);
-const VIEWS = ['calc', 'semesters', 'insights', 'planner', 'tools', 'report', 'settings'];
+const VIEWS = ['calc', 'schedule', 'semesters', 'insights', 'planner', 'plan', 'tools', 'report', 'settings', 'admin'];
 let currentView = 'calc';
 let miniChart = null;
 let trendChart = null;
@@ -33,8 +36,22 @@ function toast(msg, { type = '', action, onAction, ms = 3200 } = {}) {
   setTimeout(() => el.remove(), ms);
 }
 
-function openModal(id) { $(id).hidden = false; document.body.style.overflow = 'hidden'; }
-function closeModal(id) { $(id).hidden = true; if (!document.querySelector('.modal-bg:not([hidden])')) document.body.style.overflow = ''; }
+let lastFocus = null;
+function openModal(id) {
+  lastFocus = document.activeElement;
+  const m = $(id); m.hidden = false; document.body.style.overflow = 'hidden';
+  const f = m.querySelector('input:not([type=hidden]), select, textarea, button:not(.modal-close)');
+  if (f) setTimeout(() => f.focus(), 20);
+  m.onkeydown = (e) => {
+    if (e.key !== 'Tab') return;
+    const els = [...m.querySelectorAll('input, select, textarea, button, a[href]')].filter(x => !x.disabled && !x.hidden && x.offsetParent !== null);
+    if (!els.length) return;
+    const first = els[0], last = els[els.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
+}
+function closeModal(id) { $(id).hidden = true; if (!document.querySelector('.modal-bg:not([hidden])')) { document.body.style.overflow = ''; if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch { /* ignore */ } } } }
 
 function confirmDialog(text, { title = '', okLabel, danger = true } = {}) {
   return new Promise(resolve => {
@@ -94,6 +111,8 @@ function applyLang() {
 function route() {
   let hash = location.hash.replace('#', '');
   if (hash.startsWith('share=')) { handleShare(hash.slice(6)); return; }
+  if (hash.startsWith('s=')) { handleShortLink(hash.slice(2)); return; }
+  if (S.inPreview()) hash = 'report';
   if (!VIEWS.includes(hash)) hash = 'calc';
   currentView = hash;
   VIEWS.forEach(v => { $(`view-${v}`).hidden = v !== hash; });
@@ -103,6 +122,10 @@ function route() {
 }
 
 function renderView(v) {
+  if (v === 'schedule') renderSchedule();
+  if (v === 'plan') renderPlan();
+  if (v === 'admin') renderAdmin();
+  if (v === 'insights') renderCohort();
   if (v === 'semesters') { renderSemTable(); renderTrendChart(); }
   if (v === 'insights') renderInsights($('insightsBody'));
   if (v === 'planner') { renderPlanner(); renderRetake(); renderWhatIf(true); }
@@ -349,6 +372,8 @@ function renderSummary() {
     $('degreeText').textContent = rem === 0 ? t('degreeDone') : `${t('degreeRemaining', { n: rem })}${avg > 0 ? ' · ' + t('degreeSemLeft', { n: Math.ceil(rem / avg), avg: fmt(avg, 0) }) : ''}`;
   }
 
+  renderUpcoming($('upcomingBox'));
+
   document.querySelectorAll('#semChips .chip').forEach((chip, i) => {
     const s = S.state.semesters[i];
     if (!s) return;
@@ -483,6 +508,7 @@ function openCourseModal(sem, courseId) {
   if (!c) return;
   $('cmTitle').textContent = `${c.name || t('course')} — ${sem.name}`;
   $('cmCategory').value = c.category || '';
+  $('cmCode').value = c.code || '';
   $('cmNote').value = c.note || '';
   // المواد السابقة (في فصول قبل هذا الفصل) المرشحة للإعادة
   const idx = S.state.semesters.indexOf(sem);
@@ -498,6 +524,7 @@ function openCourseModal(sem, courseId) {
   $('cmRetake').disabled = opts.length === 1;
   const patch = (p) => S.updateCourse(sem.id, c.id, p);
   $('cmCategory').onchange = e => patch({ category: e.target.value });
+  $('cmCode').oninput = e => patch({ code: e.target.value.trim() });
   $('cmNote').oninput = e => patch({ note: e.target.value });
   $('cmRetake').onchange = e => patch({ retakeOf: e.target.value || null });
   $('cmUp').onclick = () => S.moveCourse(sem.id, c.id, -1);
@@ -542,6 +569,14 @@ function renderPlanner() {
   else if (req > max) { cls += ' bad'; body = `<span class="big">${fmt(req)}</span><p>${t('plannerImpossible', { max })}</p>`; }
   else { cls += ' ok'; body = `<span class="kpi-label">${t('requiredGPA')}</span><span class="big">${fmt(req)}</span><p>${t('plannerNeed', { gpa: fmt(req) })}</p>`; }
   box.className = cls; box.innerHTML = body;
+  const probEl = $('plannerProb');
+  const tr = trend(cum.perSemester);
+  if (tr && cum.gpa < target && req <= max) {
+    const p = probabilityReach(tr.mean, tr.stdDev, req, max);
+    const pct = Math.round(p * 100);
+    probEl.className = 'prob ' + (pct >= 70 ? 'hi' : pct >= 40 ? 'mid' : 'lo');
+    probEl.textContent = t('probReach', { p: pct }) + ' — ' + t(pct >= 70 ? 'probHigh' : pct >= 40 ? 'probMid' : 'probLow');
+  } else probEl.textContent = '';
   if (assumed > 0) {
     const need = creditsNeeded(cum.gpa, cum.credits, target, assumed);
     if (cum.gpa >= target) line.textContent = '';
@@ -647,7 +682,27 @@ function renderScaleEditor() {
 }
 function markCustom() { editingScale.id = 'custom'; $('scalePreset').value = 'custom'; }
 
+function renderProfiles() {
+  const list = S.listProfiles();
+  const active = S.activeProfileId();
+  $('profileList').innerHTML = list.map(p => `<div class="profile ${p.id === active ? 'active' : ''}" data-id="${p.id}">
+      <svg class="ic"><use href="#i-user"/></svg><strong>${escapeHtml(p.name || (p.id === 'main' ? t('profileMain') : p.id))}</strong>
+      ${p.id === active ? `<span class="badge">✓</span>` : `<button class="btn btn-sm" data-act="switch">${t('switchProfile')}</button>`}
+      <button class="iconbtn" data-act="rename" title="${t('rename')}"><svg class="ic"><use href="#i-edit"/></svg></button>
+      ${p.id !== 'main' ? `<button class="iconbtn danger" data-act="del" title="${t('deleteProfile')}"><svg class="ic"><use href="#i-trash"/></svg></button>` : ''}
+    </div>`).join('');
+  $('profileList').querySelectorAll('.profile').forEach(el => {
+    const id = el.dataset.id;
+    const sw = el.querySelector('[data-act="switch"]');
+    if (sw) sw.onclick = () => { if (S.switchProfile(id)) { editingScale = null; whatif = {}; toast(t('profileSwitched', { name: (list.find(p => p.id === id) || {}).name || t('profileMain') }), { type: 'ok' }); } };
+    el.querySelector('[data-act="rename"]').onclick = async () => { const name = await promptDialog(t('profileName'), (list.find(p => p.id === id) || {}).name || ''); if (name != null) { S.renameProfile(id, name); renderProfiles(); } };
+    const del = el.querySelector('[data-act="del"]');
+    if (del) del.onclick = async () => { if (await confirmDialog(t('confirmDeleteProfile'))) { S.deleteProfile(id); renderProfiles(); } };
+  });
+}
+
 function renderSettings() {
+  renderProfiles();
   $('studentName').value = S.state.studentName;
   $('university').value = S.state.university;
   $('major').value = S.state.major;
@@ -658,6 +713,63 @@ function renderSettings() {
   const u = cloud.user();
   $('cloudText').textContent = u ? `${t('cloudSignedIn')} (${u.email || ''})` : t('cloudSignedOut');
   $('cloudAuthBtn').textContent = u ? t('logout') : t('login');
+}
+
+// ================= مقارنة الدفعة + الإدارة =================
+function cohortStats() {
+  const cum = cumNow();
+  return { gpa: cum.gpa, credits: cum.credits, scaleMax: S.state.scale.max, university: S.state.university, semesters: S.state.semesters.length };
+}
+async function renderCohort() {
+  const box = $('cohortBody');
+  $('cohortOptIn').checked = !!S.state.cohortOptIn;
+  if (!cloud.user()) { box.innerHTML = `<p class="muted">${t('cohortNeedLogin')}</p>`; $('cohortOptIn').disabled = true; return; }
+  $('cohortOptIn').disabled = false;
+  if (!S.state.cohortOptIn) { box.innerHTML = ''; return; }
+  box.innerHTML = `<p class="muted">${t('cohortLoading')}</p>`;
+  try {
+    const rows = await cloud.cohortFetch(S.state.scale.max);
+    const me = cohortStats();
+    const others = rows.filter(r => typeof r.gpa === 'number');
+    if (others.length < 3 || me.gpa == null) { box.innerHTML = `<p class="muted">${t('cohortNoData')}</p>`; return; }
+    const vals = others.map(r => r.gpa).sort((a, b) => a - b);
+    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const median = vals[Math.floor(vals.length / 2)];
+    const below = vals.filter(v => v < me.gpa).length;
+    const pctile = Math.round((below / vals.length) * 100);
+    const top10 = vals[Math.floor(vals.length * 0.9)];
+    const max = S.state.scale.max;
+    const pos = (v) => `${(v / max) * 100}%`;
+    const bins = 8; const counts = new Array(bins).fill(0);
+    for (const v of vals) counts[Math.min(bins - 1, Math.floor((v / max) * bins))]++;
+    const maxC = Math.max(...counts);
+    box.innerHTML = `
+      <div class="cohort-grid">
+        <div class="kpi"><span class="kpi-label">${t('cohortYou')}</span><span class="kpi-value" style="color:var(--primary)">${fmt(me.gpa)}</span></div>
+        <div class="kpi"><span class="kpi-label">${t('cohortAvg')}</span><span class="kpi-value">${fmt(avg)}</span></div>
+        <div class="kpi"><span class="kpi-label">${t('cohortMedian')}</span><span class="kpi-value">${fmt(median)}</span></div>
+        <div class="kpi"><span class="kpi-label">${t('cohortTop')}</span><span class="kpi-value">${fmt(top10)}</span></div>
+        <div class="kpi"><span class="kpi-label">${t('cohortCount')}</span><span class="kpi-value">${vals.length}</span></div>
+      </div>
+      <p class="trend-note ${pctile >= 50 ? 'up' : 'flat'}"><svg class="ic"><use href="#i-users"/></svg>${t('cohortPercentile', { p: pctile })}</p>
+      <div class="cohort-bar"><div class="seg"></div><div class="mark avg" style="inset-inline-start:${pos(avg)}"></div><span class="lbl avg" style="inset-inline-start:${pos(avg)}">${t('cohortAvg')} ${fmt(avg)}</span><div class="mark you" style="inset-inline-start:${pos(me.gpa)}"></div><span class="lbl you" style="inset-inline-start:${pos(me.gpa)}; top:32px">${t('cohortYou')} ${fmt(me.gpa)}</span></div>
+      <h3 style="margin-top:1.5rem">${t('cohortDist')}</h3>
+      <div style="display:flex;gap:4px;align-items:flex-end;height:90px">${counts.map((c, i) => `<div title="${fmt((i / bins) * max)}–${fmt(((i + 1) / bins) * max)}: ${c}" style="flex:1;background:${me.gpa >= (i / bins) * max && me.gpa < ((i + 1) / bins) * max ? 'var(--primary)' : 'var(--primary-soft)'};height:${maxC ? (c / maxC) * 100 : 0}%;border-radius:6px 6px 0 0"></div>`).join('')}</div>`;
+  } catch (e) { console.warn(e); box.innerHTML = `<p class="muted">${t('cloudError')}</p>`; }
+}
+async function renderAdmin() {
+  const box = $('adminBody');
+  if (!(await cloud.isAdmin())) { box.innerHTML = `<p class="muted">${t('adminDenied')}</p>`; return; }
+  box.innerHTML = `<p class="muted">${t('cohortLoading')}</p>`;
+  const st = await cloud.adminStats();
+  if (!st) { box.innerHTML = `<p class="muted">${t('cloudError')}</p>`; return; }
+  box.innerHTML = `<div class="insight-grid">
+      <div class="kpi"><span class="kpi-label">${t('adminUsers')}</span><span class="kpi-value">${st.users}</span></div>
+      <div class="kpi"><span class="kpi-label">${t('adminRecent')}</span><span class="kpi-value">${st.recent}</span></div>
+      <div class="kpi"><span class="kpi-label">${t('adminAvg')} (4.0)</span><span class="kpi-value">${fmt(st.avg4)}</span></div>
+    </div>
+    <h3>${t('adminScales')}</h3><div class="scale-chips">${Object.entries(st.byScale).map(([k, v]) => `<span class="chip">${k}: ${v}</span>`).join('')}</div>
+    <h3 style="margin-top:1rem">${t('adminUniversities')}</h3><table class="table"><tbody>${st.byUni.map(([u, n]) => `<tr><td>${escapeHtml(u)}</td><td class="num">${n}</td></tr>`).join('') || '<tr><td>—</td></tr>'}</tbody></table>`;
 }
 
 // ================= الدخول =================
@@ -815,6 +927,27 @@ async function shareImage() {
   } catch (e) { console.error(e); toast(t('imageFail'), { type: 'err' }); }
 }
 
+async function handleShortLink(code) {
+  history.replaceState(null, '', location.pathname + '#report');
+  try {
+    for (let i = 0; i < 20 && !cloud.ready(); i++) await new Promise(r => setTimeout(r, 150));
+    const payload = await cloud.resolveShortLink(code);
+    const shared = payload ? S.decodeShare(payload) : null;
+    if (!shared) throw new Error('bad');
+    S.enterPreview(shared);
+    $('viewOnlyBar').hidden = false;
+    document.querySelectorAll('#mainnav a').forEach(a => { a.hidden = a.dataset.view !== 'report'; });
+    currentView = 'report';
+    route();
+  } catch (e) { console.warn(e); toast(t('importBad'), { type: 'err' }); route(); }
+}
+function exitPreview() {
+  S.exitPreview();
+  $('viewOnlyBar').hidden = true;
+  document.querySelectorAll('#mainnav a').forEach(a => { if (a.id !== 'adminNav') a.hidden = false; });
+  location.hash = 'calc';
+}
+
 function loadDemo() {
   S.loadDemo(t('demo'));
   editingScale = null;
@@ -825,7 +958,7 @@ function loadDemo() {
 // ================= ربط الأحداث =================
 function bind() {
   window.addEventListener('hashchange', route);
-  $('navToggle').onclick = () => $('mainnav').classList.toggle('open');
+  $('navToggle').onclick = () => { const open = $('mainnav').classList.toggle('open'); $('navToggle').setAttribute('aria-expanded', String(open)); };
   document.addEventListener('click', e => { if (!e.target.closest('.mainnav, .navtoggle')) $('mainnav').classList.remove('open'); });
 
   $('themeBtn').onclick = () => { S.setSetting('theme', effectiveTheme() === 'dark' ? 'light' : 'dark'); applyTheme(); };
@@ -835,6 +968,13 @@ function bind() {
 
   $('newSemBtn').onclick = openNewSemModal;
   $('newSemBtn2').onclick = openNewSemModal;
+  $('newSemBtn3').onclick = openNewSemModal;
+  $('viewExit').onclick = exitPreview;
+  $('addProfileBtn').onclick = async () => { const name = await promptDialog(t('profileName'), ''); if (name == null) return; const id = S.addProfile(name || t('addProfile')); S.switchProfile(id); editingScale = null; whatif = {}; toast(t('profileSwitched', { name: name || id }), { type: 'ok' }); };
+  $('cohortOptIn').onchange = async (e) => { S.setSetting('cohortOptIn', e.target.checked); if (e.target.checked) { try { await cloud.cohortPublish(); } catch { /* ignore */ } } else cloud.cohortRemove(); renderCohort(); };
+  initSchedule({ openModal, closeModal, confirmDialog, toast });
+  initPlan({ openModal, closeModal, confirmDialog, toast });
+  cloud.setCohortStatsProvider(cohortStats);
   $('firstSemBtn').onclick = openNewSemModal;
   $('demoBtn').onclick = loadDemo;
   $('demoBtn2').onclick = async () => { if (!S.hasData() || await confirmDialog(t('importConfirm'))) loadDemo(); };
@@ -852,7 +992,7 @@ function bind() {
 
   // قائمة الفصل
   const menu = $('semMenu');
-  $('semMenuBtn').onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; };
+  $('semMenuBtn').onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; $('semMenuBtn').setAttribute('aria-expanded', String(!menu.hidden)); };
   document.addEventListener('click', () => { menu.hidden = true; });
   menu.querySelector('[data-act="rename"]').onclick = async () => {
     const sem = S.activeSemester(); if (!sem) return;
@@ -891,6 +1031,16 @@ function bind() {
   $('printBtn').onclick = () => { renderReport($('reportBody')); window.print(); };
   window.addEventListener('beforeprint', () => renderReport($('reportBody')));
   $('shareImgBtn').onclick = shareImage;
+  $('xlsxBtn').onclick = () => exportXLSX().catch(e => { console.error(e); toast(t('cloudError'), { type: 'err' }); });
+  $('pdfBtn').onclick = async () => { toast(t('pdfMaking')); try { renderReport($('reportBody')); await exportPDF($('reportBody'), `gpa-${new Date().toISOString().slice(0, 10)}.pdf`); } catch (e) { console.error(e); toast(t('pdfFail'), { type: 'err' }); } };
+  $('shortBtn').onclick = async () => {
+    toast(t('shortLinkMaking'));
+    try {
+      const id = await cloud.createShortLink(S.encodeShare());
+      const url = `${location.origin}${location.pathname}#s=${id}`;
+      try { await navigator.clipboard.writeText(url); toast(t('linkCopied') + ' — ' + url, { type: 'ok', ms: 6000 }); } catch { window.prompt('URL', url); }
+    } catch (e) { console.warn(e); toast(t('shortLinkFail'), { type: 'err' }); }
+  };
   $('csvBtn').onclick = exportCSV;
   $('jsonBtn').onclick = exportJSON;
   $('jsonBtn2').onclick = exportJSON;
@@ -973,7 +1123,12 @@ function bind() {
       return;
     }
     if (reason === 'semester:update') { renderSemChips(); renderSummary(); const sem = S.activeSemester(); if (sem && $('semName').value !== sem.name) $('semName').value = sem.name; if (currentView === 'semesters') renderSemTable(); return; }
-    if (['scale', 'setting:rawMethod', 'cloud:pull', 'import', 'clear', 'replace', 'undo', 'redo'].includes(reason)) { editingScale = null; whatif = {}; }
+    if (['schedule', 'tasks', 'attendance'].includes(reason)) { if (currentView === 'schedule') renderSchedule(); renderUpcoming($('upcomingBox')); return; }
+    if (reason === 'curriculum') { if (currentView === 'plan') renderPlan(); return; }
+    if (reason === 'setting:weekStart' || reason === 'setting:notifyTasks') { if (currentView === 'schedule') renderSchedule(); return; }
+    if (reason === 'setting:cohortOptIn') return;
+    if (reason === 'view' || reason === 'view:exit') { renderAll(); return; }
+    if (['scale', 'setting:rawMethod', 'cloud:pull', 'import', 'clear', 'replace', 'undo', 'redo', 'profile:switch'].includes(reason)) { editingScale = null; whatif = {}; }
     if (reason === 'course:move' && !$('courseModal').hidden) { renderEditor(); renderSummary(); return; }
     renderAll();
   });
@@ -991,9 +1146,10 @@ function boot() {
   setupAssistant();
   renderAll();
   route();
+  setTimeout(() => checkReminders(false), 2000);
 
   cloud.init({
-    onUser: (u) => renderAuthUI(u),
+    onUser: (u) => { renderAuthUI(u); cloud.isAdmin().then(ok => { $('adminNav').hidden = !ok; }).catch(() => {}); if (currentView === 'insights') renderCohort(); },
     onStatus: (s) => { const el = $('syncStatus'); el.dataset.s = s; $('syncText').textContent = t(s === 'syncing' ? 'cloudSyncing' : s === 'synced' ? 'cloudSynced' : 'cloudError'); },
     resolveConflict,
   });
