@@ -2,30 +2,22 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
+  <!-- طبقة تانية ضد حقن الكود: مفيش سكريبت بيشتغل غير من ملفاتنا والمكتبات دي -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com https://*.gstatic.com https://apis.google.com https://accounts.google.com; frame-src 'self' https://gpa-calculator-50a1f.firebaseapp.com https://accounts.google.com https://apis.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>حاسبة المعدل — GPA Calculator</title>
   <meta name="description" content="احسب معدلك الفصلي والتراكمي، خطّط لهدفك، تابع جدولك ومهامك وغيابك، واحفظ سجلك الأكاديمي. GPA calculator with planner, schedule, tasks, insights, reports and cloud sync.">
-  <meta name="theme-color" content="#1d4ed8" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0b1220" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f1f4f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101816" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/features.css">
-  <script>
-    (function () {
-      try {
-        var s = JSON.parse(localStorage.getItem('gpa.v2') || '{}');
-        var th = s.theme || 'auto';
-        if (th === 'auto') th = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-        document.documentElement.setAttribute('data-theme', th);
-        if (s.lang === 'en') { document.documentElement.lang = 'en'; document.documentElement.dir = 'ltr'; }
-      } catch (e) {}
-    })();
-  </script>
+  <script src="js/boot.js"></script>
 </head>
 <body>
   <a href="#main" class="skip-link" data-i18n="a11ySkip">تخطّي إلى المحتوى</a>
@@ -67,6 +59,11 @@
       <symbol id="i-map" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14m6-12v14"/></symbol>
       <symbol id="i-link" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
       <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="9" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5M16 14.5c3 0 5.5 1.7 5.5 4.5"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+      <symbol id="i-eyeoff" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 4l16 16M9.5 5.9A10 10 0 0 1 12 5.5c6.4 0 10 6.500 10 6.500a17 17 0 0 1-3 3.600M6.500 7.500A16.500 16.500 0 0 0 2 12s3.600 6.500 10 6.500a10 10 0 0 0 4.200-.9M10 10a3 3 0 0 0 4 4"/></symbol>
+      <symbol id="i-history" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12a8 8 0 1 0 2.600-5.900L4 8.500M4 4v4.500h4.500M12 8v4.500l3 1.800"/></symbol>
+      <symbol id="i-calc" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M8.500 7.500h7M8.500 12h.01M12 12h.01M15.500 12h.01M8.500 16.500h.01M12 16.500h.01M15.500 16.500h.01"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 5h16v14H4zM4 10h16M4 14.500h16M10 10v9"/></symbol>
       <symbol id="i-bell" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/></symbol>
     </defs>
   </svg>
@@ -93,10 +90,11 @@
         <span class="sync" id="syncStatus" hidden><svg class="ic"><use href="#i-cloud"/></svg><span id="syncText"></span></span>
         <button class="iconbtn hide-sm" id="undoBtn" data-i18n-title="undo" disabled><svg class="ic"><use href="#i-undo"/></svg></button>
         <button class="iconbtn hide-sm" id="redoBtn" data-i18n-title="redo" disabled><svg class="ic"><use href="#i-redo"/></svg></button>
+        <button class="iconbtn" id="assistantFab" type="button" data-i18n-title="assistant" aria-controls="assistantWindow"><svg class="ic"><use href="#i-chat"/></svg></button>
+        <button class="iconbtn" id="privacyBtn" type="button" title="إخفاء/إظهار أرقام المعدل" aria-pressed="false"><svg class="ic"><use href="#i-eye"/></svg></button>
         <button class="iconbtn" id="themeBtn" data-i18n-title="theme" title="المظهر"><svg class="ic"><use href="#i-moon"/></svg></button>
         <button class="iconbtn" id="langBtn" data-i18n-title="lang" title="اللغة"><svg class="ic"><use href="#i-globe"/></svg><span class="lang-code" id="langCode">EN</span></button>
         <button class="btn btn-primary btn-sm" id="authBtn"><svg class="ic"><use href="#i-user"/></svg><span id="authBtnText" data-i18n="login">دخول</span></button>
-        <button class="iconbtn navtoggle" id="navToggle" aria-label="Menu" aria-expanded="false" aria-controls="mainnav"><svg class="ic"><use href="#i-menu"/></svg></button>
       </div>
     </div>
   </header>
@@ -118,6 +116,7 @@
               <button class="btn btn-primary" id="firstSemBtn"><svg class="ic"><use href="#i-plus"/></svg><span data-i18n="newSemester">فصل جديد</span></button>
               <button class="btn" id="demoBtn"><svg class="ic"><use href="#i-spark"/></svg><span data-i18n="tryDemo">جرّب ببيانات تجريبية</span></button>
             </div>
+            <button type="button" class="linkbtn" id="priorBtn2" data-i18n="priorAdd">عندي معدل سابق وساعات</button>
           </div>
 
           <div id="semBody">
@@ -129,7 +128,7 @@
                 <button data-mode="raw" data-i18n="modeShort.raw">خام</button>
               </div>
               <div class="menu-wrap">
-                <button class="iconbtn" id="semMenuBtn" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-dots"/></svg></button>
+                <button class="iconbtn" id="semMenuBtn" data-i18n-title="actions" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-dots"/></svg></button>
                 <div class="menu" id="semMenu" hidden role="menu">
                   <button data-act="rename"><svg class="ic"><use href="#i-edit"/></svg><span data-i18n="rename">إعادة تسمية</span></button>
                   <button data-act="goal"><svg class="ic"><use href="#i-target"/></svg><span data-i18n="semesterGoal">هدف الفصل</span></button>
@@ -167,20 +166,32 @@
 
         <aside class="panel summary-panel" aria-live="polite">
           <div class="gpa-hero" id="gpaHero">
-            <span class="gpa-label" data-i18n="semesterGPA">معدل الفصل</span>
-            <div class="gpa-big"><span id="semGpa">—</span><span class="gpa-max">/ <span id="scaleMax1">4</span></span></div>
-            <div class="delta-line" id="semDelta" hidden></div>
-            <div class="standing-badge" id="standingBadge"></div>
+            <div class="hero-nums">
+              <div class="hero-main">
+                <span class="gpa-label" data-i18n="semesterGPA">معدل الفصل</span>
+                <div class="gpa-big"><span id="semGpa">—</span><span class="gpa-max">/ <span id="scaleMax1">4</span></span></div>
+              </div>
+              <div class="hero-cum">
+                <span class="gpa-label" data-i18n="cumulativeGPA">المعدل التراكمي</span>
+                <span class="gpa-mid" id="cumGpa">—</span>
+              </div>
+            </div>
+            <div class="hero-meta">
+              <div class="standing-badge" id="standingBadge"></div>
+              <div class="delta-line" id="semDelta" hidden></div>
+            </div>
+            <div class="sky" id="skyline" hidden></div>
             <p class="standing-msg" id="standingMsg"></p>
             <p class="goal-line" id="goalLine" hidden></p>
           </div>
-          <div class="kpis">
-            <div class="kpi"><span class="kpi-label" data-i18n="cumulativeGPA">المعدل التراكمي</span><span class="kpi-value" id="cumGpa">—</span></div>
+          <div class="summary-rest">
+          <div class="alerts" id="alerts"></div>
+          <div class="kpis three-row">
             <div class="kpi"><span class="kpi-label" data-i18n="percentage">النسبة</span><span class="kpi-value" id="semPct">—</span></div>
-            <div class="kpi"><span class="kpi-label" data-i18n="credits">الساعات</span><span class="kpi-value" id="semCredits">0</span></div>
+            <div class="kpi"><span class="kpi-label" data-i18n="semCreditsLabel">ساعات الفصل</span><span class="kpi-value" id="semCredits">0</span></div>
             <div class="kpi"><span class="kpi-label" data-i18n="totalCredits">إجمالي الساعات</span><span class="kpi-value" id="cumCredits">0</span></div>
           </div>
-          <div class="alerts" id="alerts"></div>
+          <button type="button" class="prior-link" id="priorBtn"><svg class="ic"><use href="#i-history"/></svg><span id="priorText"></span></button>
           <div class="raw-total" id="rawTotal" hidden></div>
           <div class="degree" id="degreeBox" hidden>
             <div class="degree-head"><span data-i18n="degreeProgress">تقدّم التخرج</span><strong id="degreePct"></strong></div>
@@ -188,7 +199,9 @@
             <p class="hint" id="degreeText"></p>
           </div>
           <div class="degree" id="upcomingBox" hidden></div>
+          <div class="degree" id="examCountdown" hidden></div>
           <div class="mini-chart"><canvas id="miniChart" height="120"></canvas></div>
+          </div>
         </aside>
       </div>
     </section>
@@ -249,6 +262,10 @@
           </table>
         </div>
       </div>
+      <div class="panel" id="allSkyPanel">
+        <h2 data-i18n="skyAllTitle">شكل سجلك</h2>
+        <div class="sky tall" id="skylineAll"></div>
+      </div>
       <div class="panel">
         <h2 data-i18n="trend">مسار المعدل</h2>
         <div class="chart-wrap"><canvas id="trendChart" height="260"></canvas></div>
@@ -276,7 +293,9 @@
             <label><span data-i18n="targetGPA">المعدل المستهدف</span><input type="number" id="targetGpa" step="0.01" min="0" value="3.5"></label>
             <label><span data-i18n="plannedCredits">ساعات الفصل القادم</span><input type="number" id="plannedCredits" step="1" min="1" value="15"></label>
           </div>
+          <button type="button" class="btn btn-sm" id="usePending" hidden></button>
           <div class="result-box" id="plannerResult"></div>
+          <div id="plannerSpread" class="table-wrap"></div>
           <p class="prob" id="plannerProb"></p>
           <div class="form-grid">
             <label><span data-i18n="assumedGPA">المعدل المتوقع لكل فصل قادم</span><input type="number" id="assumedGpa" step="0.01" min="0" value="3.8"></label>
@@ -461,6 +480,7 @@
             <p class="muted" id="cloudText"></p>
             <div class="btn-row"><button class="btn btn-primary btn-sm" id="cloudAuthBtn"></button></div>
           </div>
+          <div class="panel" id="extrasPanel"></div>
           <div class="panel">
             <h2 data-i18n="dataTitle">البيانات</h2>
             <div class="btn-row">
@@ -481,8 +501,16 @@
   </main>
 
   <footer class="footer no-print">
-    <span data-i18n="footer"></span> · <a href="https://github.com/abdelrahmanfikry/GPA" target="_blank" rel="noopener">GitHub</a>
+    <span data-i18n="footer"></span> · <a href="https://github.com/abdelrahmanfikry/GPA-Calculator" target="_blank" rel="noopener">GitHub</a>
   </footer>
+
+  <nav class="tabbar no-print" id="tabbar" aria-label="Tabs">
+    <a href="#calc" data-view="calc"><svg class="ic"><use href="#i-calc"/></svg><span data-i18n="nav.calc"></span></a>
+    <a href="#semesters" data-view="semesters"><svg class="ic"><use href="#i-list"/></svg><span data-i18n="nav.semesters"></span></a>
+    <a href="#planner" data-view="planner"><svg class="ic"><use href="#i-target"/></svg><span data-i18n="nav.planner"></span></a>
+    <a href="#schedule" data-view="schedule"><svg class="ic"><use href="#i-cal"/></svg><span data-i18n="nav_schedule"></span></a>
+    <button type="button" id="tabMore" aria-expanded="false" aria-controls="mainnav"><svg class="ic"><use href="#i-menu"/></svg><span data-i18n="more"></span></button>
+  </nav>
 
   <!-- ===== المساعد ===== -->
   <div class="assistant no-print" id="assistant">
@@ -498,7 +526,6 @@
         <button type="submit" class="iconbtn" data-i18n-title="send"><svg class="ic"><use href="#i-send"/></svg></button>
       </form>
     </div>
-    <button class="assistant-fab" id="assistantFab" data-i18n-title="assistant"><svg class="ic"><use href="#i-chat"/></svg></button>
   </div>
 
   <!-- ===== النوافذ ===== -->
@@ -546,7 +573,7 @@
 
   <div class="modal-bg" id="newSemModal" hidden>
     <div class="modal modal-sm" role="dialog" aria-modal="true">
-      <button class="iconbtn modal-close" data-close><svg class="ic"><use href="#i-close"/></svg></button>
+      <button class="iconbtn modal-close" data-close data-i18n-title="close"><svg class="ic"><use href="#i-close"/></svg></button>
       <h3 data-i18n="newSemTitle"></h3>
       <form id="newSemForm">
         <div class="form-grid">
@@ -563,9 +590,30 @@
     </div>
   </div>
 
+  <div class="modal-bg" id="priorModal" hidden>
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="priorTitle">
+      <button class="iconbtn modal-close" data-close data-i18n-title="close"><svg class="ic"><use href="#i-close"/></svg></button>
+      <h3 id="priorTitle" data-i18n="priorTitle"></h3>
+      <p class="muted small" data-i18n="priorIntro"></p>
+      <form id="priorForm" novalidate>
+        <div class="form-grid">
+          <label><span data-i18n="priorGpa"></span><input type="number" id="priorGpa" inputmode="decimal" step="0.01" min="0"></label>
+          <label><span data-i18n="priorCredits"></span><input type="number" id="priorCredits" inputmode="decimal" step="0.5" min="0"></label>
+        </div>
+        <p class="form-error" id="priorError" role="alert"></p>
+        <div class="btn-row end">
+          <button type="button" class="btn btn-danger" id="priorRemove" data-i18n="remove" hidden></button>
+          <span style="flex:1"></span>
+          <button type="button" class="btn" data-close data-i18n="cancel"></button>
+          <button type="submit" class="btn btn-primary" data-i18n="save"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div class="modal-bg" id="pasteModal" hidden>
     <div class="modal" role="dialog" aria-modal="true">
-      <button class="iconbtn modal-close" data-close><svg class="ic"><use href="#i-close"/></svg></button>
+      <button class="iconbtn modal-close" data-close data-i18n-title="close"><svg class="ic"><use href="#i-close"/></svg></button>
       <h3 data-i18n="pasteTitle"></h3>
       <p class="muted small" data-i18n="pasteHint"></p>
       <textarea id="pasteText" rows="7" data-i18n-ph="pastePh"></textarea>
@@ -579,7 +627,7 @@
 
   <div class="modal-bg" id="courseModal" hidden>
     <div class="modal" role="dialog" aria-modal="true">
-      <button class="iconbtn modal-close" data-close><svg class="ic"><use href="#i-close"/></svg></button>
+      <button class="iconbtn modal-close" data-close data-i18n-title="close"><svg class="ic"><use href="#i-close"/></svg></button>
       <h3 data-i18n="details"></h3>
       <p class="muted" id="cmTitle"></p>
       <div class="form-grid">
@@ -601,7 +649,7 @@
 
   <div class="modal-bg" id="slotModal" hidden>
     <div class="modal" role="dialog" aria-modal="true">
-      <button class="iconbtn modal-close" data-close><svg class="ic"><use href="#i-close"/></svg></button>
+      <button class="iconbtn modal-close" data-close data-i18n-title="close"><svg class="ic"><use href="#i-close"/></svg></button>
       <h3 id="slotModalTitle"></h3>
       <form id="slotForm">
         <div class="form-grid">
@@ -625,7 +673,7 @@
 
   <div class="modal-bg" id="taskModal" hidden>
     <div class="modal modal-sm" role="dialog" aria-modal="true">
-      <button class="iconbtn modal-close" data-close><svg class="ic"><use href="#i-close"/></svg></button>
+      <button class="iconbtn modal-close" data-close data-i18n-title="close"><svg class="ic"><use href="#i-close"/></svg></button>
       <h3 id="taskModalTitle"></h3>
       <form id="taskForm">
         <label class="field"><span data-i18n="taskTitle"></span><input type="text" id="taskTitleIn" maxlength="120" required></label>
@@ -644,7 +692,7 @@
 
   <div class="modal-bg" id="planItemModal" hidden>
     <div class="modal" role="dialog" aria-modal="true">
-      <button class="iconbtn modal-close" data-close><svg class="ic"><use href="#i-close"/></svg></button>
+      <button class="iconbtn modal-close" data-close data-i18n-title="close"><svg class="ic"><use href="#i-close"/></svg></button>
       <h3 id="planItemTitle"></h3>
       <form id="planItemForm">
         <div class="form-grid">
@@ -668,7 +716,7 @@
 
   <div class="modal-bg" id="planPasteModal" hidden>
     <div class="modal" role="dialog" aria-modal="true">
-      <button class="iconbtn modal-close" data-close><svg class="ic"><use href="#i-close"/></svg></button>
+      <button class="iconbtn modal-close" data-close data-i18n-title="close"><svg class="ic"><use href="#i-close"/></svg></button>
       <h3 data-i18n="planPaste"></h3>
       <p class="muted small" data-i18n="planPasteHint"></p>
       <textarea id="planPasteText" rows="8" data-i18n-ph="planPastePh"></textarea>
@@ -682,12 +730,12 @@
 
   <div class="modal-bg" id="mergeModal" hidden>
     <div class="modal modal-sm" role="alertdialog" aria-modal="true">
-      <h3 data-i18n="mergeTitle"></h3>
-      <p data-i18n="mergeText"></p>
+      <h3 id="mergeTitle"></h3>
+      <p id="mergeText"></p>
       <div class="btn-row wrap">
         <button class="btn btn-primary" data-choice="merge" data-i18n="mergeBoth"></button>
-        <button class="btn" data-choice="cloud" data-i18n="mergeCloud"></button>
-        <button class="btn" data-choice="local" data-i18n="mergeLocal"></button>
+        <button class="btn" data-choice="cloud"></button>
+        <button class="btn" data-choice="local"></button>
       </div>
     </div>
   </div>
@@ -695,10 +743,10 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <!-- المكتبات -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" defer></script>
-  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js" defer></script>
-  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js" defer></script>
-  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js" defer></script>
+  <script src="vendor/chart.umd.js" defer></script>
+  <script src="vendor/firebase-app-compat.js" defer></script>
+  <script src="vendor/firebase-auth-compat.js" defer></script>
+  <script src="vendor/firebase-firestore-compat.js" defer></script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

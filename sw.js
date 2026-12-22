@@ -1,10 +1,11 @@
 // Service worker: يخزّن ملفات الموقع عشان يشتغل بدون إنترنت.
 // غيّر رقم النسخة مع كل نشر عشان الكاش يتجدد.
-const VERSION = 'gpa-v2.2.0';
+const VERSION = 'gpa-v3.0.1';
 const ASSETS = [
   './',
   './index.html',
   './css/style.css',
+  './js/boot.js',
   './js/app.js',
   './js/store.js',
   './js/gpa.js',
@@ -19,7 +20,10 @@ const ASSETS = [
   './js/schedule.js',
   './js/plan.js',
   './js/export-more.js',
+  './js/extras.js',
+  './js/skyline.js',
   './css/features.css',
+  './vendor/chart.umd.js',
   './manifest.webmanifest',
   './icons/icon.svg',
 ];
@@ -30,7 +34,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== VERSION + '-ext').map(k => caches.delete(k)))).then(() => self.clients.claim())
+    caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('gpa-v') && k !== VERSION && k !== VERSION + '-ext').map(k => caches.delete(k)))).then(() => self.clients.claim())
   );
 });
 
@@ -41,9 +45,9 @@ self.addEventListener('fetch', (e) => {
   // ملفات الموقع: من الكاش أولاً ثم الشبكة (وتحديث الكاش في الخلفية)
   if (url.origin === location.origin) {
     e.respondWith(
-      caches.match(req).then(cached => {
+      caches.open(VERSION).then(c => c.match(req, { ignoreSearch: true })).then(cached => {
         const network = fetch(req).then(res => {
-          if (res && res.ok) caches.open(VERSION).then(c => c.put(req, res.clone()));
+          if (res && res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }   // النسخ قبل ما الصفحة تقرا الرد
           return res;
         }).catch(() => cached);
         return cached || network;
@@ -52,12 +56,12 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   // المكتبات والخطوط: الشبكة أولاً مع كاش احتياطي
-  if (/cdnjs\.cloudflare\.com|fonts\.(googleapis|gstatic)\.com|gstatic\.com\/firebasejs/.test(url.host + url.pathname)) {
+  if (/fonts\.(googleapis|gstatic)\.com/.test(url.host + url.pathname)) {
     e.respondWith(
       fetch(req).then(res => {
-        if (res && res.ok) caches.open(VERSION + '-ext').then(c => c.put(req, res.clone()));
+        if (res && (res.ok || res.type === 'opaque')) { const copy = res.clone(); caches.open(VERSION + '-ext').then(c => c.put(req, copy)); }
         return res;
-      }).catch(() => caches.match(req))
+      }).catch(() => caches.open(VERSION + '-ext').then(c => c.match(req)).then(m => m || Response.error()))
     );
   }
 });
