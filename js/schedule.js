@@ -1,6 +1,6 @@
 // صفحة الجدول: جدول المحاضرات الأسبوعي + المهام والتسليمات + الغياب + التذكيرات.
 import * as S from './store.js';
-import { scheduleConflicts, groupTasks, slotMinutes } from './gpa.js';
+import { scheduleConflicts, groupTasks, slotMinutes, tasksToRemind, localISO } from './gpa.js';
 import { t, getLang, formatDate } from './i18n.js';
 import { escapeHtml } from './export.js';
 
@@ -14,7 +14,7 @@ const KIND_CLASS = { lecture: 'k-lecture', section: 'k-section', lab: 'k-lab', o
 function sem() { return S.activeSemester(); }
 function courseName(s, id) { const c = s.courses.find(x => x.id === id); return c ? (c.name || t('course')) : ''; }
 function courseOptions(s, selected) {
-  return `<option value="">—</option>` + s.courses.filter(c => c.mode !== 'w').map(c => `<option value="${c.id}" ${c.id === selected ? 'selected' : ''}>${escapeHtml(c.name || t('course'))}</option>`).join('');
+  return `<option value="">—</option>` + s.courses.filter(c => c.mode !== 'w').map(c => `<option value="${escapeHtml(c.id)}" ${c.id === selected ? 'selected' : ''}>${escapeHtml(c.name || t('course'))}</option>`).join('');
 }
 function dayOrder() {
   const start = S.state.weekStart;
@@ -82,8 +82,8 @@ function renderGrid(s) {
       const top = ((slotMinutes(x.start) - minH * 60) / (hours * 60)) * 100;
       const h = ((slotMinutes(x.end) - slotMinutes(x.start)) / (hours * 60)) * 100;
       const name = x.courseId ? courseName(s, x.courseId) : x.title;
-      html += `<button class="tt-slot ${KIND_CLASS[x.kind]}" style="top:${top}%;height:${Math.max(h, 4)}%" data-id="${x.id}" title="${escapeHtml(name)} · ${fmtTime(x.start)}–${fmtTime(x.end)}${x.room ? ' · ' + escapeHtml(x.room) : ''}">
-        <strong>${escapeHtml(name) || '—'}</strong><span>${fmtTime(x.start)}–${fmtTime(x.end)}</span>${x.room ? `<span class="room">${escapeHtml(x.room)}</span>` : ''}
+      html += `<button class="tt-slot ${KIND_CLASS[x.kind]}" style="top:${top}%;height:${Math.max(h, 4)}%" data-id="${escapeHtml(x.id)}" title="${escapeHtml(name)} · ${fmtTime(x.start)}–${fmtTime(x.end)}${x.room ? ' · ' + escapeHtml(x.room) : ''}">
+        <strong>${escapeHtml(name) || '—'}</strong><span>${fmtTime(x.start)}</span>${x.room ? `<span class="room">${escapeHtml(x.room)}</span>` : ''}
       </button>`;
     }
     html += `</div>`;
@@ -148,7 +148,7 @@ function renderTasks(s) {
       ${g[k].map(x => {
         const n = x.due ? daysTo(x.due) : null;
         const when = x.done || n == null ? (x.due ? formatDate(x.due + 'T00:00:00') : '') : n === 0 ? t('dueToday') : n < 0 ? t('overdueBy', { n: -n }) : t('dueIn', { n });
-        return `<div class="task ${x.done ? 'done' : ''}" data-id="${x.id}">
+        return `<div class="task ${x.done ? 'done' : ''}" data-id="${escapeHtml(x.id)}">
           <input type="checkbox" ${x.done ? 'checked' : ''} aria-label="${t('markDone')}">
           <div class="task-main"><div class="task-title">${escapeHtml(x.title)}</div><div class="task-meta"><span class="badge cat">${t('taskTypes.' + x.type)}</span>${x.courseId ? `<span>${escapeHtml(courseName(s, x.courseId))}</span>` : ''}${when ? `<span class="${n != null && n < 0 && !x.done ? 'late' : ''}">${when}</span>` : ''}</div></div>
           <button class="iconbtn" data-act="edit" title="${t('edit')}"><svg class="ic"><use href="#i-edit"/></svg></button>
@@ -203,13 +203,14 @@ export function checkReminders(force) {
   const s = sem(); if (!s) return;
   let seen = {};
   try { seen = JSON.parse(localStorage.getItem(NOTIFIED_KEY) || '{}'); } catch { /* ignore */ }
-  const g = groupTasks(s.tasks);
-  const today = new Date().toISOString().slice(0, 10);
-  for (const x of [...g.today, ...g.week.filter(y => Math.round((new Date(y.due + 'T00:00:00') - new Date(new Date().toDateString())) / 86400000) <= 1)]) {
+  seen = Object.fromEntries(Object.entries(seen).filter(([k]) => k.endsWith(':' + localISO())));   // امسح سجل الأيام اللي فاتت
+  // قبل الموعد بـ notifyLead يوم (الافتراضي 1 = النهارده وبكرة)، وبعد notifyTime لو اتحدد. «force» بيتخطى الوقت.
+  const now = new Date(), today = localISO(now);
+  for (const x of tasksToRemind(s.tasks, now, S.state.notifyLead, force ? '' : S.state.notifyTime)) {
     const key = x.id + ':' + today;
     if (seen[key] && !force) continue;
     seen[key] = 1;
-    try { new Notification(t('notifTitle'), { body: t('notifBody', { title: x.title, when: x.due === today ? t('dueToday') : formatDate(x.due + 'T00:00:00') }), icon: 'icons/icon-192.png' }); } catch { /* ignore */ }
+    try { new Notification(t('notifTitle'), { body: t('notifBody', { title: x.title, when: x.days === 0 ? t('dueToday') : formatDate(x.due + 'T00:00:00') }), icon: 'icons/icon-192.png' }); } catch { /* ignore */ }
   }
   try { localStorage.setItem(NOTIFIED_KEY, JSON.stringify(seen)); } catch { /* ignore */ }
 }
@@ -223,9 +224,9 @@ function renderAttendance(s) {
     const a = s.attendance[c.id] || { absent: 0, max: 0 };
     const left = a.max - a.absent;
     const cls = !a.max ? '' : left < 0 || left === 0 ? 'over' : left === 1 ? 'warn' : 'ok';
-    const msg = !a.max ? t('attendanceNoMax') : left <= 0 ? t('attendanceOver') : left === 1 ? t('attendanceWarn') : t('attendanceOk', { n: left });
+    const msg = !a.max ? t('attendanceNoMax') : left < 0 ? t('attendanceOver') : left === 0 ? t('attendanceLast') : left === 1 ? t('attendanceWarn') : t('attendanceOk', { n: left });
     const pct = a.max ? Math.min(100, (a.absent / a.max) * 100) : 0;
-    return `<div class="att ${cls}" data-id="${c.id}">
+    return `<div class="att ${cls}" data-id="${escapeHtml(c.id)}">
       <div class="att-head"><strong>${escapeHtml(c.name || t('course'))}</strong><span class="att-msg">${msg}</span></div>
       <div class="att-row">
         <label>${t('absences')} <span class="stepper"><button data-d="-1" aria-label="-">−</button><input type="number" min="0" class="att-abs" value="${a.absent}"><button data-d="1" aria-label="+">+</button></span></label>

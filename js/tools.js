@@ -67,8 +67,8 @@ function renderGcResults() {
   warn.hidden = Math.abs(r.totalWeight - 100) < 0.01;
   warn.textContent = t('weightWarn', { sum: fmt(r.totalWeight, 0) });
   $('gcKpis').innerHTML = `
-    <div class="kpi"><span class="kpi-label">${t('currentPct')}</span><span class="kpi-value">${r.currentPercent == null ? '—' : fmt(r.currentPercent, 1) + '%'}</span><span class="kpi-sub">${r.letterNow ? escapeHtml(r.letterNow) : ''}</span></div>
-    <div class="kpi"><span class="kpi-label">${t('maxPossible')}</span><span class="kpi-value">${r.maxPossible == null ? '—' : fmt(r.maxPossible, 1) + '%'}</span><span class="kpi-sub">${r.maxPossible == null ? '' : escapeHtml(letterForPercent(r.maxPossible, state.scale) || '')}</span></div>
+    <div class="kpi"><span class="kpi-label">${t('currentPct')}</span><span class="kpi-value">${r.currentPercent == null ? '—' : fmt(r.currentPercent, 1) + '%'}</span><span class="kpi-sub"><bdi dir="ltr">${r.letterNow ? escapeHtml(r.letterNow) : ''}</bdi></span></div>
+    <div class="kpi"><span class="kpi-label">${t('maxPossible')}</span><span class="kpi-value">${r.maxPossible == null ? '—' : fmt(r.maxPossible, 1) + '%'}</span><span class="kpi-sub"><bdi dir="ltr">${r.maxPossible == null ? '' : escapeHtml(letterForPercent(r.maxPossible, state.scale) || '')}</bdi></span></div>
     <div class="kpi"><span class="kpi-label">${t('remainingWeight')}</span><span class="kpi-value">${fmt(r.remaining, 0)}%</span></div>`;
   const tbody = $('gcNeeded').querySelector('tbody');
   tbody.innerHTML = r.targets.map(x => {
@@ -77,7 +77,7 @@ function renderGcResults() {
     else if (x.needed <= 0) { cls = 'sec'; cell = t('secured'); }
     else if (x.needed > 100) { cls = 'bad'; cell = `${fmt(x.needed, 1)}% — ${t('unreachable')}`; }
     else { cls = 'ok'; cell = `${fmt(x.needed, 1)}%`; }
-    return `<tr><td><strong>${escapeHtml(x.key)}</strong> <span class="hint">≥${x.minPercent}%</span></td><td class="${cls}">${cell}</td></tr>`;
+    return `<tr><td><strong><bdi dir="ltr">${escapeHtml(x.key)}</bdi></strong> <span class="hint">≥${x.minPercent}%</span></td><td class="${cls}">${cell}</td></tr>`;
   }).join('');
 }
 
@@ -90,5 +90,5 @@ function renderConverter() {
   const pct = convertGPA(v, from, 100);
   const letter = letterForPercent(pct, state.scale);
   box.innerHTML = `<div class="cv-results">${targets.map(to => `<div class="kpi"><span class="kpi-label">${t(to === 100 ? 'scale100' : to === 5 ? 'scale5' : 'scale4')}</span><span class="kpi-value">${fmt(convertGPA(v, from, to), to === 100 ? 1 : 2)}${to === 100 ? '%' : ''}</span></div>`).join('')}
-    <div class="kpi"><span class="kpi-label">${t('letterEquiv')}</span><span class="kpi-value">${letter ? escapeHtml(letter) : '—'}</span></div></div>`;
+    <div class="kpi"><span class="kpi-label">${t('letterEquiv')}</span><span class="kpi-value"><bdi dir="ltr">${letter ? escapeHtml(letter) : '—'}</bdi></span></div></div>`;
 }

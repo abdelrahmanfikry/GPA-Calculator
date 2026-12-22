@@ -1,6 +1,6 @@
 // مشاركة كصورة: كارت 1080×1080 مرسوم بالكانفاس (بدون مكتبات).
 import { state } from './store.js';
-import { cumulativeStats, standing, percentOf, fmt } from './gpa.js';
+import { cumulativeFor, standing, percentOf, fmt } from './gpa.js';
 import { t, getLang } from './i18n.js';
 
 function roundRect(ctx, x, y, w, h, r) {
@@ -14,21 +14,15 @@ export async function renderShareCard() {
   canvas.width = S; canvas.height = S;
   const ctx = canvas.getContext('2d');
   const rtl = getLang() === 'ar';
-  const cum = cumulativeStats(state.semesters, state.scale, state.rawMethod, state.retakePolicy);
+  const cum = cumulativeFor(state);
   const st = standing(cum.gpa, state.scale.max);
-  try { await document.fonts.load('800 120px Cairo'); await document.fonts.load('700 40px Cairo'); } catch { /* ignore */ }
-  const font = (w, s) => `${w} ${s}px Cairo, "Segoe UI", sans-serif`;
+  try { await document.fonts.load('800 120px Alexandria'); await document.fonts.load('700 40px Alexandria'); } catch { /* ignore */ }
+  const font = (w, s) => `${w} ${s}px Alexandria, "Segoe UI", sans-serif`;
 
   // خلفية متدرجة
   const g = ctx.createLinearGradient(0, 0, S, S);
-  g.addColorStop(0, '#1e3a8a'); g.addColorStop(0.6, '#1d4ed8'); g.addColorStop(1, '#0ea5e9');
+  g.addColorStop(0, '#0b6350'); g.addColorStop(1, '#084c3d');
   ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
-  // دوائر زخرفية
-  ctx.globalAlpha = 0.12; ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.arc(S * 0.9, S * 0.1, 260, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(S * 0.1, S * 0.95, 200, 0, Math.PI * 2); ctx.fill();
-  ctx.globalAlpha = 1;
-
   ctx.direction = rtl ? 'rtl' : 'ltr';
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(255,255,255,.85)';
@@ -42,12 +36,12 @@ export async function renderShareCard() {
   ctx.fillStyle = 'rgba(255,255,255,.96)'; ctx.fill();
   ctx.fillStyle = '#475569'; ctx.font = font(700, 34);
   ctx.fillText(t('cumulativeGPA'), S / 2, 345);
-  ctx.fillStyle = '#1d4ed8'; ctx.font = font(800, 190);
+  ctx.fillStyle = '#0b6350'; ctx.font = font(800, 190);
   ctx.fillText(fmt(cum.gpa), S / 2, 530);
   ctx.fillStyle = '#94a3b8'; ctx.font = font(600, 36);
   ctx.fillText(`/ ${state.scale.max}  ·  ${fmt(percentOf(cum.gpa, state.scale.max), 1)}%`, S / 2, 590);
   if (st) {
-    const colors = { excellent: '#16a34a', veryGood: '#0891b2', good: '#2563eb', pass: '#d97706', fail: '#dc2626' };
+    const colors = { excellent: '#16a34a', veryGood: '#2f7d69', good: '#1f5f7d', pass: '#d97706', fail: '#dc2626' };
     ctx.font = font(800, 38);
     const label = t('standing.' + st);
     const w = ctx.measureText(label).width + 80;
@@ -67,7 +61,7 @@ export async function renderShareCard() {
   });
 
   ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.font = font(600, 26);
-  ctx.fillText('abdelrahmanfikry.github.io/GPA', S / 2, 1030);
+  ctx.fillText((location.host + location.pathname).replace(/(index\.html)?$/, '').replace(/\/$/, ''), S / 2, 1030);
 
   return new Promise(resolve => canvas.toBlob(b => resolve({ blob: b, url: canvas.toDataURL('image/png') }), 'image/png'));
 }

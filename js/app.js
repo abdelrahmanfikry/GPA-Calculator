@@ -1,7 +1,7 @@
 // نقطة الدخول: ربط الحالة بالواجهة.
 import * as S from './store.js';
 import { PRESETS, presetScale, sortedGrades, pointsMap, normalizeScale } from './scales.js';
-import { coursePoints, coursePercent, letterForPercent, semesterStats, cumulativeStats, requiredGPA, creditsNeeded, retakeEffect, standing, percentOf, fmt, isGraded, replacedCourseIds, parseBulk, trend, probabilityReach } from './gpa.js';
+import { coursePoints, coursePercent, coursePassed, letterForPercent, letterForPoints, semesterStats, cumulativeFor, requiredGPA, spreadTarget, isPending, validPrior, roundTo, fmtUp, fmtDown, signed, meets, creditsNeeded, retakeEffect, standing, percentOf, fmt, isGraded, replacedCourseIds, parseBulk, trend, probabilityReach } from './gpa.js';
 import { t, setLang, getLang, applyTranslations } from './i18n.js';
 import * as cloud from './cloud.js';
 import { exportCSV, exportJSON, readJSONFile, shareURL, renderReport, escapeHtml, download } from './export.js';
@@ -12,6 +12,8 @@ import { renderShareCard } from './share.js';
 import { initSchedule, renderSchedule, renderUpcoming, checkReminders } from './schedule.js';
 import { initPlan, renderPlan } from './plan.js';
 import { exportXLSX, exportPDF } from './export-more.js';
+import { initExtras } from './extras.js';
+import { renderSkyline } from './skyline.js';
 
 const $ = (id) => document.getElementById(id);
 const VIEWS = ['calc', 'schedule', 'semesters', 'insights', 'planner', 'plan', 'tools', 'report', 'settings', 'admin'];
@@ -19,9 +21,11 @@ let currentView = 'calc';
 let miniChart = null;
 let trendChart = null;
 
-const cumNow = () => cumulativeStats(S.state.semesters, S.state.scale, S.state.rawMethod, S.state.retakePolicy);
+const cumNow = () => cumulativeFor(S.state);
+const excludedNow = () => replacedCourseIds(S.state.semesters, S.state.retakePolicy, S.state.scale, S.state.rawMethod);
 
 // ================= أدوات واجهة =================
+let shownView = '';
 function toast(msg, { type = '', action, onAction, ms = 3200 } = {}) {
   const el = document.createElement('div');
   el.className = `toast ${type}`;
@@ -32,6 +36,7 @@ function toast(msg, { type = '', action, onAction, ms = 3200 } = {}) {
     b.onclick = () => { onAction && onAction(); el.remove(); };
     el.appendChild(b);
   }
+  el.dataset.at = Date.now();
   $('toasts').appendChild(el);
   setTimeout(() => el.remove(), ms);
 }
@@ -115,18 +120,23 @@ function route() {
   if (S.inPreview()) hash = 'report';
   if (!VIEWS.includes(hash)) hash = 'calc';
   currentView = hash;
+  // رسالة شاشة ما تفضلش مغطية الشاشة اللي بعدها (إلا لو فيها زرار تراجع)
+  if (shownView !== hash) { shownView = hash; document.querySelectorAll('#toasts .toast').forEach(el => { if (!el.querySelector('button') && Date.now() - el.dataset.at > 400) el.remove(); }); }
   VIEWS.forEach(v => { $(`view-${v}`).hidden = v !== hash; });
-  document.querySelectorAll('#mainnav a').forEach(a => a.classList.toggle('active', a.dataset.view === hash));
-  $('mainnav').classList.remove('open');
+  document.querySelectorAll('#mainnav a, #tabbar a').forEach(a => { const on = a.dataset.view === hash; a.classList.toggle('active', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  $('tabMore').classList.toggle('active', !document.querySelector(`#tabbar a[data-view="${hash}"]`));
+  toggleNav(false);
   renderView(hash);
 }
+
+function toggleNav(open) { $('mainnav').classList.toggle('open', open); $('tabMore').setAttribute('aria-expanded', String(open)); }
 
 function renderView(v) {
   if (v === 'schedule') renderSchedule();
   if (v === 'plan') renderPlan();
   if (v === 'admin') renderAdmin();
   if (v === 'insights') renderCohort();
-  if (v === 'semesters') { renderSemTable(); renderTrendChart(); }
+  if (v === 'semesters') { renderSemTable(); renderSkylineAll(); renderTrendChart(); }
   if (v === 'insights') renderInsights($('insightsBody'));
   if (v === 'planner') { renderPlanner(); renderRetake(); renderWhatIf(true); }
   if (v === 'tools') renderTools();
@@ -155,6 +165,7 @@ function renderSemChips() {
   S.state.semesters.forEach(sem => {
     const st = semesterStats(sem, S.state.scale, S.state.rawMethod);
     const b = document.createElement('button');
+    b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(sem.id === S.state.activeSemesterId));
     b.className = 'chip' + (sem.id === S.state.activeSemesterId ? ' active' : '');
     b.innerHTML = `<span>${escapeHtml(sem.name)}</span>${st.gpa != null ? `<span class="gpa">${fmt(st.gpa)}</span>` : ''}`;
     b.onclick = () => { S.setActive(sem.id); };
@@ -175,13 +186,14 @@ function renderEditor() {
   const list = $('courseList');
   list.innerHTML = '';
   if (!sem.courses.length) list.innerHTML = `<div class="empty-inline">${t('addCourses')}</div>`;
-  const excluded = replacedCourseIds(S.state.semesters, S.state.retakePolicy);
+  const excluded = excludedNow();
   sem.courses.forEach(c => list.appendChild(courseRow(sem, c, excluded)));
   $('courseNames').innerHTML = S.courseNames().map(n => `<option value="${escapeHtml(n)}">`).join('');
 }
 
 function gradeOptions(selected) {
-  return sortedGrades(S.state.scale).map(g => `<option value="${escapeHtml(g.key)}" ${g.key === selected ? 'selected' : ''}>${escapeHtml(g.key)}</option>`).join('');
+  const known = S.state.scale.grades.some(g => g.key === selected);
+  return `<option value="" ${known ? '' : 'selected'}>${t('pickGrade')}</option>` + sortedGrades(S.state.scale).map(g => `<option value="${escapeHtml(g.key)}" ${g.key === selected ? 'selected' : ''}>\u2066${escapeHtml(g.key)}\u2069</option>`).join('');
 }
 
 function modeOptions(mode) {
@@ -214,15 +226,15 @@ function courseRow(sem, c, excluded) {
       <div class="name-meta">${meta.join('')}</div>
     </div>
     <div class="grade-cell">
-      <select class="mode" aria-label="${t('mode.letter')}">${modeOptions(c.mode)}</select>
+      <select class="mode" aria-label="${t('inputKind')}">${modeOptions(c.mode)}</select>
       ${gradeHtml}
     </div>
     <input class="c-credits" type="number" inputmode="decimal" step="0.5" min="0.5" max="12" value="${escapeHtml(c.credits)}" aria-label="${t('credits')}">
     <span class="pts"></span>
     <div class="row-actions">
-      <button class="iconbtn ${c.note || c.category || c.retakeOf ? 'has-note' : ''}" data-act="info" title="${t('details')}"><svg class="ic"><use href="#i-info"/></svg></button>
-      <button class="iconbtn" data-act="dup" title="${t('duplicate')}"><svg class="ic"><use href="#i-copy"/></svg></button>
-      <button class="iconbtn danger" data-act="del" title="${t('remove')}"><svg class="ic"><use href="#i-trash"/></svg></button>
+      <button class="iconbtn ${c.note || c.category || c.retakeOf ? 'has-note' : ''}" data-act="info" title="${t('details')}" aria-label="${t('details')}"><svg class="ic"><use href="#i-info"/></svg></button>
+      <button class="iconbtn" data-act="dup" title="${t('duplicate')}" aria-label="${t('duplicate')}"><svg class="ic"><use href="#i-copy"/></svg></button>
+      <button class="iconbtn danger" data-act="del" title="${t('remove')}" aria-label="${t('remove')}"><svg class="ic"><use href="#i-trash"/></svg></button>
     </div>`;
 
   const patch = (p) => S.updateCourse(sem.id, c.id, p);
@@ -238,7 +250,7 @@ function courseRow(sem, c, excluded) {
   row.querySelector('.mode').addEventListener('change', e => {
     const cur = currentCourse(sem, c.id);
     S.updateCourse(sem.id, c.id, convertCourse(cur, e.target.value));
-    const fresh = courseRow(sem, currentCourse(sem, c.id), replacedCourseIds(S.state.semesters, S.state.retakePolicy));
+    const fresh = courseRow(sem, currentCourse(sem, c.id), excludedNow());
     row.replaceWith(fresh);
     fresh.querySelector('.c-grade, .c-raw')?.focus();
   });
@@ -275,7 +287,9 @@ function updateRowPoints(row, c) {
   }
   const p = coursePoints(c, S.state.scale, S.state.rawMethod);
   const valid = p != null && !Number.isNaN(cr) && cr > 0;
-  row.classList.toggle('invalid', !valid);
+  const waiting = isPending(c) && cr > 0;
+  row.classList.toggle('invalid', !valid && !waiting);
+  row.classList.toggle('waiting', waiting);
   if (p == null) { el.textContent = '—'; el.className = 'pts na'; return; }
   el.className = 'pts';
   let txt = fmt(p);
@@ -292,25 +306,56 @@ function updateRowPoints(row, c) {
 function convertCourse(c, mode) {
   const scale = S.state.scale;
   const p = isGraded(c) ? coursePoints(c, scale, S.state.rawMethod) : null;
-  const out = { mode, grade: '', rawScore: '', rawTotal: c.rawTotal || 100 };
+  // الدرجة الخام الأصلية بتفضل محفوظة، فالرجوع لوضع «خام» ما يحوّلش 88 لـ 85
+  const out = { mode, grade: '', rawScore: c.rawScore, rawTotal: c.rawTotal || 100 };
   if (mode === 'letter') {
-    if (p != null) {
-      let best = null;
-      for (const g of scale.grades) if (best == null || Math.abs(g.points - p) < Math.abs(best.points - p)) best = g;
-      out.grade = best ? best.key : scale.grades[0].key;
-    } else out.grade = scale.grades[0].key;
+    out.grade = p != null ? letterForPoints(p, scale) : '';
   } else if (mode === 'numeric') {
     out.grade = p != null ? String(Math.round(p * 100) / 100) : '';
   } else if (mode === 'raw') {
-    out.rawTotal = 100;
-    if (p != null) {
-      const g = scale.grades.find(x => x.points === p && x.minPercent != null);
-      out.rawScore = g ? g.minPercent : Math.round((p / scale.max) * 100);
+    const kept = coursePoints({ mode: 'raw', rawScore: c.rawScore, rawTotal: c.rawTotal }, scale, S.state.rawMethod);
+    if (p == null || kept == null || Math.abs(kept - p) > 0.005) {
+      const g = p == null ? null : scale.grades.find(x => Math.abs(x.points - p) < 1e-9 && x.minPercent != null);
+      out.rawTotal = 100;
+      out.rawScore = p == null ? '' : g ? g.minPercent : Math.round((p / scale.max) * 100);
     }
   } else if (mode === 'pf') {
     out.grade = 'P';
   }
   return out;
+}
+
+function focusCourse(id) {
+  const row = document.querySelector(`.course-row[data-id="${CSS.escape(id)}"]`);
+  if (!row) return;
+  row.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1200);
+  (row.querySelector('.c-grade, .c-raw') || row.querySelector('.c-name')).focus({ preventScroll: true });
+}
+
+function renderSkylineAll() {
+  const cum = cumNow();
+  const max = S.state.scale.max;
+  const items = cum.perSemester.filter(p => p.gpa != null).map(p => ({ id: p.id, name: p.name, credits: p.credits, points: p.gpa, fail: standing(p.gpa, max) === 'fail', tag: fmt(p.gpa) }));
+  if (cum.prior) items.unshift({ id: '', name: t('priorTitle'), credits: cum.prior.credits, points: cum.prior.gpa, tag: fmt(cum.prior.gpa) });
+  $('allSkyPanel').hidden = items.length < 2;
+  renderSkyline($('skylineAll'), items, { max, line: cum.gpa, note: t('skyAllNote'), onPick: (id) => { if (!id) { openPriorModal(); return; } S.setActive(id); location.hash = 'calc'; } });
+}
+
+// ---- السجل السابق ----
+function openPriorModal() {
+  const p = S.state.prior || {};
+  $('priorGpa').value = p.gpa ?? ''; $('priorCredits').value = p.credits ?? '';
+  $('priorGpa').max = S.state.scale.max; $('priorError').textContent = '';
+  $('priorRemove').hidden = !S.state.prior;
+  $('priorRemove').onclick = () => { closeModal('priorModal'); S.setSetting('prior', null); toast(t('deleted'), { action: t('undo'), onAction: () => S.undo() }); };
+  $('priorForm').onsubmit = (e) => {
+    e.preventDefault();
+    const next = validPrior({ gpa: $('priorGpa').value, credits: $('priorCredits').value }, S.state.scale);
+    if (!next) { $('priorError').textContent = t('priorBad', { max: S.state.scale.max }); return; }
+    closeModal('priorModal'); S.setSetting('prior', next); toast(t('saved'), { type: 'ok' });
+  };
+  openModal('priorModal');
 }
 
 function renderSummary() {
@@ -323,8 +368,15 @@ function renderSummary() {
   $('semGpa').textContent = fmt(st.gpa);
   $('cumGpa').textContent = fmt(cum.gpa);
   $('semPct').textContent = st.gpa == null ? '—' : fmt(percentOf(st.gpa, max), 1) + '%';
-  $('semCredits').textContent = st.credits;
-  $('cumCredits').textContent = cum.credits;
+  $('semCredits').textContent = roundTo(st.credits);
+  $('cumCredits').textContent = roundTo(cum.credits);
+  $('priorText').textContent = cum.prior ? t('priorLine', { gpa: fmt(cum.prior.gpa), credits: cum.prior.credits }) : t('priorAdd');
+  $('priorBtn').classList.toggle('has', !!cum.prior);
+  const ex = excludedNow();
+  renderSkyline($('skyline'), sem ? sem.courses.filter(isGraded).map(c => {
+    const p = coursePoints(c, S.state.scale, S.state.rawMethod);
+    return { id: c.id, name: c.name, credits: Number(c.credits) || 0, points: p, fail: p != null && !coursePassed(c, S.state.scale, S.state.rawMethod), off: ex.has(c.id), tag: c.mode === 'letter' ? c.grade : p == null ? '' : letterForPoints(p, S.state.scale) };
+  }).filter((x, i, l) => x.points != null || l.length) : [], { max, line: st.gpa, note: t('skyNote'), onPick: focusCourse });
   const stKey = standing(st.gpa, max);
   const badge = $('standingBadge');
   badge.textContent = stKey ? t('standing.' + stKey) : '';
@@ -337,22 +389,24 @@ function renderSummary() {
   if (st.delta != null) {
     const dir = st.delta > 0.001 ? 'up' : st.delta < -0.001 ? 'down' : 'flat';
     d.className = 'delta-line ' + dir;
-    d.textContent = `${st.delta > 0 ? '+' : ''}${fmt(st.delta)} ${t('vsPrev')}`;
+    d.textContent = `\u2066${st.delta > 0 ? '+' : ''}${fmt(st.delta)}\u2069 ${t('vsPrev')}`;
   }
   // هدف الفصل
   const gl = $('goalLine');
   gl.hidden = !(sem && sem.goal != null && st.gpa != null);
   if (!gl.hidden) {
-    const ok = st.gpa >= sem.goal;
+    const ok = meets(st.gpa, sem.goal);
     gl.className = 'goal-line' + (ok ? ' ok' : '');
     gl.textContent = ok ? t('goalReached', { goal: fmt(sem.goal) }) : t('goalRemaining', { goal: fmt(sem.goal), diff: fmt(sem.goal - st.gpa) });
   }
   // تنبيهات
   const alerts = [];
-  if (st.invalid) alerts.push(['warn', t('invalidRows', { n: st.invalid })]);
+  const bad = st.invalid - (st.pending || 0);
+  if (bad > 0) alerts.push(['warn', t('invalidRows', { n: bad })]);
+  if (st.pending) alerts.push(['info', t('pendingNote', { n: st.pending, c: st.pendingCredits })]);
   if (S.state.maxCredits > 0 && st.attempted > S.state.maxCredits) alerts.push(['warn', t('overload', { n: st.attempted, max: S.state.maxCredits })]);
-  if (cum.gpa != null && S.state.probationThreshold > 0 && cum.gpa < S.state.probationThreshold) alerts.push(['bad', t('probation', { t: fmt(S.state.probationThreshold) })]);
-  else if (cum.gpa != null && S.state.honorsThreshold > 0 && cum.gpa >= S.state.honorsThreshold && cum.credits >= 12) alerts.push(['good', t('honorsAlert', { t: fmt(S.state.honorsThreshold) })]);
+  if (cum.gpa != null && S.state.probationThreshold > 0 && !meets(cum.gpa, S.state.probationThreshold)) alerts.push(['bad', t('probation', { t: fmt(S.state.probationThreshold) })]);
+  else if (cum.gpa != null && S.state.honorsThreshold > 0 && meets(cum.gpa, S.state.honorsThreshold) && cum.credits >= 12) alerts.push(['good', t('honorsAlert', { t: fmt(S.state.honorsThreshold) })]);
   if (cum.excludedCount) alerts.push(['info', t('replacedNote', { n: cum.excludedCount })]);
   $('alerts').innerHTML = alerts.map(([k, m]) => `<div class="alert ${k}"><svg class="ic"><use href="#i-info"/></svg><span>${m}</span></div>`).join('');
 
@@ -368,7 +422,7 @@ function renderSummary() {
     $('degreePct').textContent = `${cum.earned} / ${S.state.degreeCredits} (${fmt(pct, 0)}%)`;
     $('degreeBar').style.width = pct + '%';
     const rem = Math.max(0, S.state.degreeCredits - cum.earned);
-    const avg = cum.perSemester.length ? cum.attempted / cum.perSemester.length : 0;
+    const avg = cum.perSemester.length ? cum.termAttempted / cum.perSemester.length : 0;
     $('degreeText').textContent = rem === 0 ? t('degreeDone') : `${t('degreeRemaining', { n: rem })}${avg > 0 ? ' · ' + t('degreeSemLeft', { n: Math.ceil(rem / avg), avg: fmt(avg, 0) }) : ''}`;
   }
 
@@ -393,7 +447,7 @@ function chartColors() {
 }
 
 function renderMiniChart(cum) {
-  if (!window.Chart) return;
+  if (!window.Chart) { $('miniChart').parentElement.hidden = true; return; }
   cum = cum || cumNow();
   const data = cum.perSemester.filter(p => p.gpa != null);
   const canvas = $('miniChart');
@@ -403,8 +457,8 @@ function renderMiniChart(cum) {
   const cfg = {
     type: 'line',
     data: { labels: data.map(p => p.name), datasets: [
-      { data: data.map(p => p.gpa), borderColor: c.primary, backgroundColor: c.primary + '22', fill: true, tension: .35, pointRadius: 3 },
-      { data: data.map(p => p.cumulative), borderColor: c.success, borderDash: [4, 4], tension: .35, pointRadius: 0 },
+      { data: data.map(p => p.gpa), borderColor: c.primary, backgroundColor: c.primary + '22', fill: true, tension: 0, pointRadius: 3 },
+      { data: data.map(p => p.cumulative), borderColor: c.success, borderDash: [4, 4], tension: 0, pointRadius: 0 },
     ] },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { rtl: getLang() === 'ar' } }, scales: { x: { display: false }, y: { min: 0, max: S.state.scale.max, ticks: { color: c.text, font: { size: 10 } }, grid: { color: c.grid } } } },
   };
@@ -413,19 +467,20 @@ function renderMiniChart(cum) {
 }
 
 function renderTrendChart() {
+  $('trendChart').closest('.panel').hidden = !window.Chart;   // المكتبة ما حمّلتش (بدون نت): رسمة السجل فوق كفاية
   if (!window.Chart) return;
   const cum = cumNow();
   const data = cum.perSemester;
   const c = chartColors();
   const datasets = [
-    { type: 'bar', label: t('trendSem'), data: data.map(p => p.gpa), backgroundColor: c.primary + 'aa', borderRadius: 6, order: 3 },
-    { type: 'line', label: t('trendCum'), data: data.map(p => p.cumulative), borderColor: c.success, backgroundColor: c.success, tension: .3, order: 1 },
+    { type: 'bar', label: t('trendSem'), data: data.map(p => p.gpa), backgroundColor: c.primary + 'aa', borderRadius: 2, order: 3 },
+    { type: 'line', label: t('trendCum'), data: data.map(p => p.cumulative), borderColor: c.success, backgroundColor: c.success, tension: 0, order: 1 },
   ];
   if (data.some(p => p.goal != null)) datasets.push({ type: 'line', label: t('goalLine'), data: data.map(p => p.goal), borderColor: c.warning, borderDash: [6, 4], pointStyle: 'triangle', pointRadius: 5, backgroundColor: c.warning, order: 2, spanGaps: true });
   const cfg = {
     type: 'bar',
     data: { labels: data.map(p => p.name), datasets },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: c.text, font: { family: 'Cairo' } }, rtl: getLang() === 'ar' } }, scales: { x: { ticks: { color: c.text }, grid: { display: false } }, y: { min: 0, max: S.state.scale.max, ticks: { color: c.text }, grid: { color: c.grid } } } },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: c.text, font: { family: 'IBM Plex Sans Arabic' } }, rtl: getLang() === 'ar' } }, scales: { x: { ticks: { color: c.text }, grid: { display: false } }, y: { min: 0, max: S.state.scale.max, ticks: { color: c.text }, grid: { color: c.grid } } } },
   };
   if (trendChart) { trendChart.data = cfg.data; trendChart.options = cfg.options; trendChart.update(); }
   else trendChart = new Chart($('trendChart'), cfg);
@@ -445,14 +500,14 @@ function renderSemTable() {
   cum.perSemester.forEach((p, i) => {
     const tr = document.createElement('tr');
     if (p.id === S.state.activeSemesterId) tr.classList.add('active');
-    const delta = p.delta == null ? '—' : `<span class="delta ${p.delta >= 0 ? 'up' : 'down'}">${p.delta >= 0 ? '+' : ''}${fmt(p.delta)}</span>`;
+    const delta = p.delta == null ? '—' : `<span class="delta ${p.delta >= 0 ? 'up' : 'down'}">${signed(p.delta)}</span>`;
     const goal = p.goal == null ? '—' : fmt(p.goal);
-    tr.innerHTML = `<td>${i + 1}</td><td><strong>${escapeHtml(p.name)}</strong></td><td>${p.count}</td><td class="num">${p.credits}</td><td class="num">${fmt(p.gpa)}</td><td class="num">${delta}</td><td class="num">${fmt(p.cumulative)}</td><td class="td-goal ${p.goal != null && p.gpa != null && p.gpa >= p.goal ? 'ok' : ''}">${goal}</td>
+    tr.innerHTML = `<td>${i + 1}</td><td><strong>${escapeHtml(p.name)}</strong></td><td>${p.count}</td><td class="num">${p.credits}</td><td class="num">${fmt(p.gpa)}</td><td class="num">${delta}</td><td class="num">${fmt(p.cumulative)}</td><td class="td-goal ${p.goal != null && meets(p.gpa, p.goal) ? 'ok' : ''}">${goal}</td>
       <td><div class="actions">
         <button class="iconbtn" data-act="open" title="${t('edit')}"><svg class="ic"><use href="#i-edit"/></svg></button>
         <button class="iconbtn" data-act="dup" title="${t('duplicateSemester')}"><svg class="ic"><use href="#i-copy"/></svg></button>
-        <button class="iconbtn" data-act="up" ${i === 0 ? 'disabled' : ''}><svg class="ic"><use href="#i-up"/></svg></button>
-        <button class="iconbtn" data-act="down" ${i === cum.perSemester.length - 1 ? 'disabled' : ''}><svg class="ic"><use href="#i-down"/></svg></button>
+        <button class="iconbtn" data-act="up" aria-label="${t('moveUp')}" ${i === 0 ? 'disabled' : ''}><svg class="ic"><use href="#i-up"/></svg></button>
+        <button class="iconbtn" data-act="down" aria-label="${t('moveDown')}" ${i === cum.perSemester.length - 1 ? 'disabled' : ''}><svg class="ic"><use href="#i-down"/></svg></button>
         <button class="iconbtn danger" data-act="del" title="${t('deleteSemester')}"><svg class="ic"><use href="#i-trash"/></svg></button>
       </div></td>`;
     tr.querySelector('[data-act="open"]').onclick = () => { S.setActive(p.id); location.hash = 'calc'; };
@@ -462,6 +517,15 @@ function renderSemTable() {
     tr.querySelector('[data-act="del"]').onclick = () => deleteSemester(p.id);
     tbody.appendChild(tr);
   });
+  if (cum.prior) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>0</td><td><strong>${t('priorTitle')}</strong></td><td>—</td><td class="num">${cum.prior.credits}</td><td class="num">${fmt(cum.prior.gpa)}</td><td>—</td><td class="num">${fmt(cum.prior.gpa)}</td><td>—</td><td><div class="actions"><button class="iconbtn" title="${t('edit')}" aria-label="${t('edit')}"><svg class="ic"><use href="#i-edit"/></svg></button></div></td>`;
+    tr.querySelector('button').onclick = openPriorModal;
+    tbody.prepend(tr);
+  }
+  // أسماء للخلايا: على الموبايل كل فصل بيتعرض كبطاقة، ومعدله وتراكميه جنب اسمه
+  const cells = [['s-no'], ['s-name'], ['s-count'], ['s-cr', 'credits'], ['s-gpa', 'semesterGPA'], ['s-delta', 'vsPrev'], ['s-cum', 'cgpaShort'], ['s-goal', 'semesterGoal'], ['s-act']];
+  tbody.querySelectorAll('tr').forEach(tr => [...tr.children].forEach((td, i) => { td.classList.add(cells[i][0]); if (cells[i][1]) td.dataset.l = t(cells[i][1]); }));
   tfoot.innerHTML = `<tr><td colspan="3">${t('cumulativeGPA')}</td><td class="num">${cum.credits}</td><td></td><td></td><td class="num">${fmt(cum.gpa)}</td><td colspan="2"></td></tr>`;
 }
 
@@ -476,7 +540,7 @@ function guessNextTerm() {
   const now = new Date();
   const m = now.getMonth();
   const term = m >= 8 || m <= 0 ? 'fall' : m <= 4 ? 'spring' : 'summer';
-  return { term, year: now.getFullYear() };
+  return { term, year: now.getFullYear() - (m === 0 ? 1 : 0) };   // يناير لسه تبع ترم الخريف اللي فات
 }
 function openNewSemModal() {
   const g = guessNextTerm();
@@ -499,7 +563,7 @@ function addCourse(mode) {
   const sem = S.activeSemester();
   if (!sem) { openNewSemModal(); return; }
   const c = S.addCourse(S.state.activeSemesterId, mode);
-  if (c) setTimeout(() => { const row = document.querySelector(`.course-row[data-id="${c.id}"] .c-name`); if (row) row.focus(); }, 30);
+  if (c) setTimeout(() => { const row = document.querySelector(`.course-row[data-id="${escapeHtml(c.id)}"] .c-name`); if (row) row.focus(); }, 30);
 }
 
 // ---- تفاصيل المادة ----
@@ -517,7 +581,7 @@ function openCourseModal(sem, courseId) {
     for (const o of S.state.semesters[i].courses) {
       if (!isGraded(o)) continue;
       const same = o.name.trim() && o.name.trim().toLowerCase() === c.name.trim().toLowerCase();
-      opts.push(`<option value="${o.id}" ${c.retakeOf === o.id ? 'selected' : ''}>${same ? '★ ' : ''}${escapeHtml(o.name || '—')} (${escapeHtml(o.mode === 'raw' ? o.rawScore + '/' + o.rawTotal : o.grade)}) — ${escapeHtml(S.state.semesters[i].name)}</option>`);
+      opts.push(`<option value="${escapeHtml(o.id)}" ${c.retakeOf === o.id ? 'selected' : ''}>${same ? '★ ' : ''}${escapeHtml(o.name || '—')} (\u2066${escapeHtml(o.mode === 'raw' ? o.rawScore + '/' + o.rawTotal : o.grade)}\u2069) — ${escapeHtml(S.state.semesters[i].name)}</option>`);
     }
   }
   $('cmRetake').innerHTML = opts.join('');
@@ -559,19 +623,30 @@ function renderPlanner() {
   const planned = Number($('plannedCredits').value);
   const assumed = Number($('assumedGpa').value);
   $('targetGpa').max = max; $('assumedGpa').max = max;
+  const pend = $('usePending');
+  pend.hidden = !(cum.pendingCredits > 0) || planned === cum.pendingCredits;
+  pend.textContent = t('usePending', { n: cum.pendingCredits });
+  pend.onclick = () => { $('plannedCredits').value = cum.pendingCredits; renderPlanner(); };
+  $('plannerSpread').innerHTML = '';
   const box = $('plannerResult');
   const line = $('plannerCredits');
   if (cum.gpa == null) { box.className = 'result-box'; box.innerHTML = `<p>${t('plannerNoData')}</p>`; line.textContent = ''; return; }
   if (!target || !planned) { box.className = 'result-box'; box.innerHTML = ''; line.textContent = ''; return; }
   const req = requiredGPA(cum.gpa, cum.credits, target, planned);
   let cls = 'result-box', body = '';
-  if (cum.gpa >= target) { cls += ' ok'; body = `<p>${t('plannerAchieved')}</p>`; }
-  else if (req > max) { cls += ' bad'; body = `<span class="big">${fmt(req)}</span><p>${t('plannerImpossible', { max })}</p>`; }
-  else { cls += ' ok'; body = `<span class="kpi-label">${t('requiredGPA')}</span><span class="big">${fmt(req)}</span><p>${t('plannerNeed', { gpa: fmt(req) })}</p>`; }
+  const done = meets(cum.gpa, target);
+  if (done) { cls += ' ok'; body = `<p>${t('plannerAchieved')}</p>`; }
+  else if (req > max) { cls += ' bad'; body = `<span class="big">${fmtUp(req)}</span><p>${t('plannerImpossible', { max })}</p>`; }
+  else { cls += ' ok'; body = `<span class="kpi-label">${t('requiredGPA')}</span><span class="big">${fmtUp(req)}</span><p>${t('plannerNeed', { gpa: fmtUp(req) })}</p>`; }
   box.className = cls; box.innerHTML = body;
+  if (!done && target <= max) {
+    const rows = spreadTarget(cum.gpa, cum.credits, target, planned, max, 6);
+    const firstOk = rows.findIndex(r => r.reachable);
+    $('plannerSpread').innerHTML = `<table class="table spread"><caption>${t('spreadTitle', { n: planned })}</caption><thead><tr><th>${t('spreadTerms')}</th><th>${t('spreadNeed')}</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${i === firstOk ? 'active' : ''}"><td>${r.terms}</td><td class="num">${r.reachable ? `${fmtUp(r.required)}<span class="spread-bar"><i style="width:${(r.required / max) * 100}%"></i></span>` : `<span class="muted">${t('spreadNo', { best: fmtDown(r.best) })}</span>`}</td></tr>`).join('')}</tbody></table>`;
+  }
   const probEl = $('plannerProb');
   const tr = trend(cum.perSemester);
-  if (tr && cum.gpa < target && req <= max) {
+  if (tr && !done && req <= max) {
     const p = probabilityReach(tr.mean, tr.stdDev, req, max);
     const pct = Math.round(p * 100);
     probEl.className = 'prob ' + (pct >= 70 ? 'hi' : pct >= 40 ? 'mid' : 'lo');
@@ -579,7 +654,7 @@ function renderPlanner() {
   } else probEl.textContent = '';
   if (assumed > 0) {
     const need = creditsNeeded(cum.gpa, cum.credits, target, assumed);
-    if (cum.gpa >= target) line.textContent = '';
+    if (done) line.textContent = '';
     else if (need == null) line.textContent = t('plannerCreditsImpossible', { assumed: fmt(assumed) });
     else line.textContent = t('plannerCreditsNeeded', { assumed: fmt(assumed), credits: Math.ceil(need) });
   } else line.textContent = '';
@@ -590,28 +665,30 @@ function renderRetake() {
   const gsel = $('retakeGrade');
   const prev = sel.value;
   const options = [];
+  const gone = excludedNow();
   for (const sem of S.state.semesters) {
     for (const c of sem.courses) {
-      if (!isGraded(c)) continue;
+      if (!isGraded(c) || gone.has(c.id)) continue;   // اللي اتبدلت بإعادة مش في التراكمي أصلاً
       const p = coursePoints(c, S.state.scale, S.state.rawMethod);
       const cr = Number(c.credits);
       if (p == null || !(cr > 0)) continue;
-      options.push({ id: c.id, label: `${c.name || t('course')} — ${sem.name} (${c.mode === 'raw' ? c.rawScore + '/' + c.rawTotal : c.grade})`, points: p, credits: cr });
+      options.push({ id: c.id, label: `${c.name || t('course')} — ${sem.name} (\u2066${c.mode === 'raw' ? c.rawScore + '/' + c.rawTotal : c.grade}\u2069)`, points: p, credits: cr });
     }
   }
-  sel.innerHTML = options.map(o => `<option value="${o.id}">${escapeHtml(o.label)}</option>`).join('');
+  sel.innerHTML = options.map(o => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.label)}</option>`).join('');
   if (options.find(o => o.id === prev)) sel.value = prev;
-  gsel.innerHTML = gradeOptions(gsel.value);
+  gsel.innerHTML = gradeOptions(gsel.value || S.state.scale.grades[0].key);
   const box = $('retakeResult');
   if (!options.length) { box.className = 'result-box'; box.innerHTML = `<p>${t('retakeNoCourses')}</p>`; return; }
   const chosen = options.find(o => o.id === sel.value) || options[0];
   const newPoints = pointsMap(S.state.scale)[gsel.value];
   const cum = cumNow();
-  const after = retakeEffect(cum, chosen.points, newPoints, chosen.credits);
+  if (typeof newPoints !== 'number') { box.className = 'result-box'; box.innerHTML = ''; return; }
+  const after = retakeEffect(cum, chosen.points, newPoints, chosen.credits, S.state.retakePolicy);
   const delta = after - cum.gpa;
   box.className = 'result-box ' + (delta > 0.0001 ? 'ok' : delta < -0.0001 ? 'bad' : '');
   box.innerHTML = `<span class="kpi-label">${t('retakeResult')}</span><span class="big">${fmt(after)}</span>
-    <p>${fmt(cum.gpa)} → ${fmt(after)} <span class="delta ${delta >= 0 ? 'up' : 'down'}">(${delta >= 0 ? '+' : ''}${fmt(delta)})</span></p>`;
+    <p>${fmt(cum.gpa)} → ${fmt(after)} <span class="delta ${delta >= 0 ? 'up' : 'down'}">${signed(delta)}</span></p>`;
 }
 
 // ---- ماذا لو ----
@@ -628,32 +705,27 @@ function renderWhatIf(rebuild) {
       const row = document.createElement('div');
       row.className = 'whatif-row' + (whatif[c.id] != null ? ' changed' : '');
       row.dataset.id = c.id;
-      row.innerHTML = `<div><strong>${escapeHtml(c.name) || '—'}</strong><div class="orig">${escapeHtml(c.mode === 'raw' ? c.rawScore + '/' + c.rawTotal : c.grade)} · ${escapeHtml(c.credits)} ${t('creditsShort')}</div></div>
+      row.innerHTML = `<div><strong>${escapeHtml(c.name) || '—'}</strong><div class="orig">\u2066${escapeHtml(isPending(c) ? t('pendingShort') : c.mode === 'raw' ? c.rawScore + '/' + c.rawTotal : c.grade)}\u2069 · ${escapeHtml(c.credits)} ${t('creditsShort')}</div></div>
         <select>${gradeOptions(whatif[c.id] ?? bestLetter(p))}</select><span class="pts">${fmt(p)}</span>`;
-      row.querySelector('select').onchange = (e) => { whatif[c.id] = e.target.value; row.classList.add('changed'); renderWhatIf(false); };
+      row.querySelector('select').onchange = (e) => { if (e.target.value) whatif[c.id] = e.target.value; else delete whatif[c.id]; row.classList.toggle('changed', !!e.target.value); renderWhatIf(false); };
       wrap.appendChild(row);
     }
     if (!wrap.children.length) wrap.innerHTML = `<p class="muted">${t('addCourses')}</p>`;
   }
   // حساب بالسيناريو
-  const map = pointsMap(S.state.scale);
   const semCopy = { ...sem, courses: sem.courses.map(c => (whatif[c.id] != null && isGraded(c) ? { ...c, mode: 'letter', grade: whatif[c.id] } : c)) };
   const others = S.state.semesters.map(s => (s.id === sem.id ? semCopy : s));
   const st = semesterStats(semCopy, S.state.scale, S.state.rawMethod);
-  const cum = cumulativeStats(others, S.state.scale, S.state.rawMethod, S.state.retakePolicy);
+  const cum = cumulativeFor(S.state, others);
   const real = cumNow();
   const realSem = real.perSemester.find(p => p.id === sem.id);
   const dSem = realSem && realSem.gpa != null && st.gpa != null ? st.gpa - realSem.gpa : 0;
   const dCum = real.gpa != null && cum.gpa != null ? cum.gpa - real.gpa : 0;
-  $('whatifSem').innerHTML = `${fmt(st.gpa)} <small class="delta ${dSem >= 0 ? 'up' : 'down'}" style="font-size:.8rem">(${dSem >= 0 ? '+' : ''}${fmt(dSem)})</small>`;
-  $('whatifCum').innerHTML = `${fmt(cum.gpa)} <small class="delta ${dCum >= 0 ? 'up' : 'down'}" style="font-size:.8rem">(${dCum >= 0 ? '+' : ''}${fmt(dCum)})</small>`;
-  void map;
+  $('whatifSem').innerHTML = `${fmt(st.gpa)} <small class="delta ${dSem >= 0 ? 'up' : 'down'}" style="font-size:.8rem">${signed(dSem)}</small>`;
+  $('whatifCum').innerHTML = `${fmt(cum.gpa)} <small class="delta ${dCum >= 0 ? 'up' : 'down'}" style="font-size:.8rem">${signed(dCum)}</small>`;
 }
 function bestLetter(p) {
-  if (p == null) return S.state.scale.grades[0].key;
-  let best = null;
-  for (const g of S.state.scale.grades) if (best == null || Math.abs(g.points - p) < Math.abs(best.points - p)) best = g;
-  return best.key;
+  return p == null ? '' : letterForPoints(p, S.state.scale);
 }
 
 // ================= الإعدادات =================
@@ -685,7 +757,7 @@ function markCustom() { editingScale.id = 'custom'; $('scalePreset').value = 'cu
 function renderProfiles() {
   const list = S.listProfiles();
   const active = S.activeProfileId();
-  $('profileList').innerHTML = list.map(p => `<div class="profile ${p.id === active ? 'active' : ''}" data-id="${p.id}">
+  $('profileList').innerHTML = list.map(p => `<div class="profile ${p.id === active ? 'active' : ''}" data-id="${escapeHtml(p.id)}">
       <svg class="ic"><use href="#i-user"/></svg><strong>${escapeHtml(p.name || (p.id === 'main' ? t('profileMain') : p.id))}</strong>
       ${p.id === active ? `<span class="badge">✓</span>` : `<button class="btn btn-sm" data-act="switch">${t('switchProfile')}</button>`}
       <button class="iconbtn" data-act="rename" title="${t('rename')}"><svg class="ic"><use href="#i-edit"/></svg></button>
@@ -768,7 +840,7 @@ async function renderAdmin() {
       <div class="kpi"><span class="kpi-label">${t('adminRecent')}</span><span class="kpi-value">${st.recent}</span></div>
       <div class="kpi"><span class="kpi-label">${t('adminAvg')} (4.0)</span><span class="kpi-value">${fmt(st.avg4)}</span></div>
     </div>
-    <h3>${t('adminScales')}</h3><div class="scale-chips">${Object.entries(st.byScale).map(([k, v]) => `<span class="chip">${k}: ${v}</span>`).join('')}</div>
+    <h3>${t('adminScales')}</h3><div class="scale-chips">${Object.entries(st.byScale).map(([k, v]) => `<span class="chip">${escapeHtml(k)}: ${v}</span>`).join('')}</div>
     <h3 style="margin-top:1rem">${t('adminUniversities')}</h3><table class="table"><tbody>${st.byUni.map(([u, n]) => `<tr><td>${escapeHtml(u)}</td><td class="num">${n}</td></tr>`).join('') || '<tr><td>—</td></tr>'}</tbody></table>`;
 }
 
@@ -837,8 +909,15 @@ function setupAuth() {
   };
 }
 
-function resolveConflict() {
+function resolveConflict(kind = 'both') {
   return new Promise(resolve => {
+    const f = kind === 'foreign';
+    $('mergeTitle').textContent = t(f ? 'foreignTitle' : 'mergeTitle');
+    $('mergeText').textContent = t(f ? 'foreignText' : 'mergeText');
+    const b = (c) => document.querySelector(`#mergeModal [data-choice="${c}"]`);
+    b('merge').hidden = f;
+    b('cloud').textContent = t(f ? 'foreignEmpty' : 'mergeCloud');
+    b('local').textContent = t(f ? 'foreignMove' : 'mergeLocal');
     openModal('mergeModal');
     document.querySelectorAll('#mergeModal [data-choice]').forEach(b => { b.onclick = () => { closeModal('mergeModal'); resolve(b.dataset.choice); }; });
   });
@@ -936,6 +1015,7 @@ async function handleShortLink(code) {
     if (!shared) throw new Error('bad');
     S.enterPreview(shared);
     $('viewOnlyBar').hidden = false;
+    $('tabbar').hidden = true;
     document.querySelectorAll('#mainnav a').forEach(a => { a.hidden = a.dataset.view !== 'report'; });
     currentView = 'report';
     route();
@@ -944,6 +1024,7 @@ async function handleShortLink(code) {
 function exitPreview() {
   S.exitPreview();
   $('viewOnlyBar').hidden = true;
+  $('tabbar').hidden = false;
   document.querySelectorAll('#mainnav a').forEach(a => { if (a.id !== 'adminNav') a.hidden = false; });
   location.hash = 'calc';
 }
@@ -958,8 +1039,10 @@ function loadDemo() {
 // ================= ربط الأحداث =================
 function bind() {
   window.addEventListener('hashchange', route);
-  $('navToggle').onclick = () => { const open = $('mainnav').classList.toggle('open'); $('navToggle').setAttribute('aria-expanded', String(open)); };
-  document.addEventListener('click', e => { if (!e.target.closest('.mainnav, .navtoggle')) $('mainnav').classList.remove('open'); });
+  $('tabMore').onclick = () => toggleNav(!$('mainnav').classList.contains('open'));
+  document.addEventListener('click', e => { if (!e.target.closest('.mainnav, #tabMore')) toggleNav(false); });
+  $('priorBtn').onclick = openPriorModal;
+  $('priorBtn2').onclick = openPriorModal;
 
   $('themeBtn').onclick = () => { S.setSetting('theme', effectiveTheme() === 'dark' ? 'light' : 'dark'); applyTheme(); };
   $('langBtn').onclick = () => { S.setSetting('lang', S.state.lang === 'ar' ? 'en' : 'ar'); applyLang(); };
@@ -973,6 +1056,7 @@ function bind() {
   $('addProfileBtn').onclick = async () => { const name = await promptDialog(t('profileName'), ''); if (name == null) return; const id = S.addProfile(name || t('addProfile')); S.switchProfile(id); editingScale = null; whatif = {}; toast(t('profileSwitched', { name: name || id }), { type: 'ok' }); };
   $('cohortOptIn').onchange = async (e) => { S.setSetting('cohortOptIn', e.target.checked); if (e.target.checked) { try { await cloud.cohortPublish(); } catch { /* ignore */ } } else cloud.cohortRemove(); renderCohort(); };
   initSchedule({ openModal, closeModal, confirmDialog, toast });
+  initExtras();
   initPlan({ openModal, closeModal, confirmDialog, toast });
   cloud.setCohortStatsProvider(cohortStats);
   $('firstSemBtn').onclick = openNewSemModal;

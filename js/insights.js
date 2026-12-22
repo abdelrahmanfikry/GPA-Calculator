@@ -1,10 +1,9 @@
 // صفحة الإحصائيات والرؤى.
 import { state } from './store.js';
-import { cumulativeStats, worstCourses, gradeDistribution, byCategory, trend, achievements, projectedFinal, fmt, percentOf } from './gpa.js';
+import { cumulativeFor, worstCourses, gradeDistribution, byCategory, trend, achievements, projectedFinal, fmt, percentOf } from './gpa.js';
 import { t, getLang } from './i18n.js';
 import { escapeHtml } from './export.js';
 
-let distChart = null;
 let catChart = null;
 const ACH_KEYS = ['firstCourse', 'twoSemesters', 'fourSemesters', 'eightSemesters', 'credits30', 'credits60', 'credits100', 'honors', 'excellent', 'perfectSemester', 'improving', 'comeback', 'goalHit'];
 
@@ -14,17 +13,14 @@ function colors() {
   return { primary: v('--primary'), text: v('--text-2'), grid: v('--border'), success: v('--success'), warning: v('--warning'), danger: v('--danger'), info: v('--info'), surface: v('--surface') };
 }
 
-const PALETTE = ['#2563eb', '#0891b2', '#16a34a', '#84cc16', '#eab308', '#f97316', '#ef4444', '#a855f7', '#ec4899', '#64748b', '#334155'];
-
 export function destroyInsightsCharts() {
-  if (distChart) { distChart.destroy(); distChart = null; }
   if (catChart) { catChart.destroy(); catChart = null; }
 }
 
 export function renderInsights(container) {
   destroyInsightsCharts();
   const { scale, rawMethod, retakePolicy, semesters } = state;
-  const cum = cumulativeStats(semesters, scale, rawMethod, retakePolicy);
+  const cum = cumulativeFor(state);
   const graded = cum.perSemester.filter(p => p.gpa != null);
   const ach = achievements(semesters, cum, scale);
 
@@ -34,7 +30,7 @@ export function renderInsights(container) {
   }
 
   const tr = trend(cum.perSemester);
-  const worst = worstCourses(semesters, scale, rawMethod, cum, 5);
+  const worst = worstCourses(semesters, scale, rawMethod, cum, 5, retakePolicy);
   const dist = gradeDistribution(semesters, scale, rawMethod);
   const cats = byCategory(semesters, scale, rawMethod);
   const avgCredits = graded.length ? graded.reduce((a, p) => a + p.credits, 0) / graded.length : 0;
@@ -61,11 +57,11 @@ export function renderInsights(container) {
     html += `<p class="muted small">${t('worstIntro')}</p><div class="table-wrap"><table class="table"><thead><tr><th>${t('course')}</th><th>${t('grade')}</th><th>${t('impact')}</th><th>${t('ifRetaken', { max: scale.max })}</th></tr></thead><tbody>`;
     for (const w of worst) {
       const g = w.course.mode === 'raw' ? `${w.course.rawScore}/${w.course.rawTotal}` : w.course.grade;
-      html += `<tr><td><strong>${escapeHtml(w.course.name) || '—'}</strong><div class="hint">${escapeHtml(w.semester.name)} · ${w.credits} ${t('creditsShort')}</div></td><td class="num">${escapeHtml(g)}</td><td class="num" style="color:var(--danger)">−${fmt(w.impact)}</td><td class="num" style="color:var(--success)">${fmt(w.ifRetaken)} <span class="hint">(+${fmt(w.gain)})</span></td></tr>`;
+      html += `<tr><td><strong>${escapeHtml(w.course.name) || '—'}</strong><div class="hint">${escapeHtml(w.semester.name)} · ${w.credits} ${t('creditsShort')}</div></td><td class="num"><bdi dir="ltr">${escapeHtml(g)}</bdi></td><td class="num" style="color:var(--danger)">−${fmt(w.impact)}</td><td class="num" style="color:var(--success)">${fmt(w.ifRetaken)} <span class="hint">(+${fmt(w.gain)})</span></td></tr>`;
     }
     html += `</tbody></table></div>`;
   }
-  html += `</div><div class="panel"><h2>${t('distTitle')}</h2><div class="chart-sm"><canvas id="distChart"></canvas></div></div></div>`;
+  html += `</div><div class="panel"><h2>${t('distTitle')}</h2>${distHtml(dist)}</div></div>`;
 
   // حسب التصنيف + التوقع
   const catKeys = Object.keys(cats).filter(k => k !== 'other');
@@ -87,24 +83,23 @@ export function renderInsights(container) {
   html += achievementsHtml(ach);
   container.innerHTML = html;
 
-  if (!window.Chart) return;
+  if (!window.Chart) { const x = document.getElementById('catChart'); if (x) x.closest('.panel').hidden = true; return; }
   const c = colors();
   const rtl = getLang() === 'ar';
-  const labels = Object.keys(dist.counts).filter(k => dist.counts[k] > 0);
-  if (labels.length) {
-    distChart = new Chart(document.getElementById('distChart'), {
-      type: 'doughnut',
-      data: { labels: [...labels, ...(dist.pf ? [t('mode.pf')] : [])], datasets: [{ data: [...labels.map(k => dist.counts[k]), ...(dist.pf ? [dist.pf] : [])], backgroundColor: PALETTE, borderColor: c.surface, borderWidth: 2 }] },
-      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', rtl, labels: { color: c.text, font: { family: 'Cairo' }, boxWidth: 12 } } } },
-    });
-  }
   if (catKeys.length) {
     catChart = new Chart(document.getElementById('catChart'), {
       type: 'bar',
-      data: { labels: catKeys.map(k => t('categories.' + k)), datasets: [{ data: catKeys.map(k => cats[k].gpa), backgroundColor: PALETTE.slice(0, catKeys.length), borderRadius: 8 }] },
-      options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { rtl, callbacks: { label: (ctx) => `${fmt(ctx.raw)} · ${cats[catKeys[ctx.dataIndex]].count} ${t('coursesCount')}` } } }, scales: { x: { min: 0, max: scale.max, ticks: { color: c.text }, grid: { color: c.grid } }, y: { ticks: { color: c.text, font: { family: 'Cairo' } }, grid: { display: false } } } },
+      data: { labels: catKeys.map(k => t('categories.' + k)), datasets: [{ data: catKeys.map(k => cats[k].gpa), backgroundColor: c.primary, borderRadius: 2 }] },
+      options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { rtl, callbacks: { label: (ctx) => `${fmt(ctx.raw)} · ${cats[catKeys[ctx.dataIndex]].count} ${t('coursesCount')}` } } }, scales: { x: { min: 0, max: scale.max, ticks: { color: c.text }, grid: { color: c.grid } }, y: { ticks: { color: c.text, font: { family: 'IBM Plex Sans Arabic' } }, grid: { display: false } } } },
     });
   }
+}
+
+function distHtml(dist) {
+  const rows = Object.entries(dist.counts);
+  if (dist.pf) rows.push([t('modeShort.pf'), dist.pf]);
+  const top = Math.max(1, ...rows.map(r => r[1]));
+  return `<div class="dist-bars">${rows.map(([k, n]) => `<div><b>${escapeHtml(k)}</b><span>${n ? `<i style="width:${(n / top) * 100}%"></i>` : ''}</span><span>${n}</span></div>`).join('')}</div>`;
 }
 
 function achievementsHtml(unlocked) {

@@ -13,8 +13,9 @@ export function uid() {
 }
 
 export function emptyCourse(mode = 'letter', scale) {
-  const first = scale && scale.grades.length ? scale.grades[0].key : 'A';
-  return { id: uid(), name: '', code: '', mode, grade: mode === 'letter' ? first : mode === 'pf' ? 'P' : '', credits: 3, rawScore: '', rawTotal: 100, category: '', note: '', retakeOf: null };
+  void scale;
+  // المادة الجديدة بتبدأ من غير درجة: قبل كده كانت بتتحسب A+ لوحدها وترفع المعدل
+  return { id: uid(), name: '', code: '', mode, grade: mode === 'pf' ? 'P' : '', credits: 3, rawScore: '', rawTotal: 100, category: '', note: '', retakeOf: null };
 }
 
 export function emptySemester(name) {
@@ -38,9 +39,15 @@ export function defaultState() {
     maxCredits: 18,            // تنبيه عند تجاوزها
     honorsThreshold: 3.5,
     probationThreshold: 2.0,
+    prior: null,               // سجل سابق قبل استخدام الموقع: { gpa, credits } — اختياري
     curriculum: [],            // خطة التخرج: مواد بمتطلبات سابقة
     cohortOptIn: false,        // المشاركة في مقارنة الدفعة (مجهولة)
     notifyTasks: false,        // تنبيهات المتصفح للمهام
+    notifyLead: 1,             // نبّه قبل الموعد بكام يوم (0 = يوم الموعد بس)
+    notifyTime: '',            // '' = أي وقت، أو HH:MM = بعد الساعة دي بس
+    examCountdown: true,       // عدّاد الامتحانات في الصفحة الرئيسية
+    countQuizzes: false,       // العدّاد يشمل الكويزات
+    privacy: false,            // إخفاء أرقام المعدل (وضع الخصوصية)
     weekStart: 6,              // السبت
     semesters: [],
     activeSemesterId: null,
@@ -139,6 +146,9 @@ export function commit(reason = 'change', { touch = true } = {}) {
   notify(reason);
 }
 
+// قفل الصفحة قبل ما مهلة الحفظ (150ms) تخلص كان بيضيّع آخر حرف
+if (typeof addEventListener === 'function') addEventListener('pagehide', () => { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; persist(); } });
+
 export function load() {
   KEY = keyFor(readProfiles().active);
   let raw = null;
@@ -151,8 +161,8 @@ export function load() {
   return state;
 }
 
-export function replaceState(next, reason = 'replace') {
-  if (!VOLATILE.has(reason) && lastSnapshot != null) { history.push(lastSnapshot); future.length = 0; }
+export function replaceState(next, reason = 'replace', { undoable = !VOLATILE.has(reason) } = {}) {
+  if (undoable && lastSnapshot != null) { history.push(lastSnapshot); future.length = 0; }
   state = sanitize(next);
   ensureActive();
   lastSnapshot = snapshot();
@@ -173,6 +183,7 @@ export function sanitize(input) {
   s.rawMethod = s.rawMethod === 'linear' ? 'linear' : 'thresholds';
   s.defaultMode = ['letter', 'numeric', 'raw'].includes(s.defaultMode) ? s.defaultMode : 'letter';
   s.retakePolicy = ['replace', 'average'].includes(s.retakePolicy) ? s.retakePolicy : 'replace';
+  s.prior = sanitizePrior(s.prior);
   s.degreeCredits = Math.max(0, Number(s.degreeCredits) || 0);
   s.maxCredits = Math.max(0, Number(s.maxCredits) || 0);
   s.honorsThreshold = Number(s.honorsThreshold) || 0;
@@ -182,26 +193,41 @@ export function sanitize(input) {
   s.curriculum = Array.isArray(s.curriculum) ? s.curriculum.map(sanitizeCurriculumItem).filter(Boolean) : [];
   s.cohortOptIn = !!s.cohortOptIn;
   s.notifyTasks = !!s.notifyTasks;
+  s.notifyLead = [0, 1, 2, 3, 7].includes(Number(s.notifyLead)) ? Number(s.notifyLead) : 1;
+  s.notifyTime = /^\d\d:\d\d$/.test(String(s.notifyTime || '')) ? s.notifyTime : '';
+  s.examCountdown = s.examCountdown !== false;
+  s.countQuizzes = !!s.countQuizzes;
+  s.privacy = !!s.privacy;
   s.weekStart = [0, 1, 6].includes(Number(s.weekStart)) ? Number(s.weekStart) : 6;
   s.onboarded = !!s.onboarded;
   s.updatedAt = Number(s.updatedAt) || 0;
   // روابط الإعادة لازم تشير لمواد موجودة
   const ids = new Set(s.semesters.flatMap(x => x.courses.map(c => c.id)));
-  for (const sem of s.semesters) for (const c of sem.courses) if (c.retakeOf && !ids.has(c.retakeOf)) c.retakeOf = null;
+  for (const sem of s.semesters) for (const c of sem.courses) if (c.retakeOf && (!ids.has(c.retakeOf) || c.retakeOf === c.id)) c.retakeOf = null;
   return s;
+}
+
+/** المعرّفات بتتحط جوه خصائص HTML، وممكن تيجي من رابط مشاركة أو ملف — حروف وأرقام بس */
+function cleanId(v) { return String(v ?? '').replace(/[^\w-]/g, '').slice(0, 64); }
+function numOr(v, d) { if (v === '' || v == null) return d; const n = Number(v); return Number.isFinite(n) ? n : d; }
+function sanitizePrior(p) {
+  if (!p || typeof p !== 'object') return null;
+  const gpa = numOr(p.gpa, ''), credits = numOr(p.credits, '');
+  if (gpa === '' && credits === '') return null;
+  return { gpa: gpa === '' ? '' : Math.max(0, gpa), credits: credits === '' ? '' : Math.max(0, credits) };
 }
 
 function sanitizeSemester(sem, i) {
   if (!sem || typeof sem !== 'object') return null;
   const now = Date.now();
   return {
-    id: String(sem.id || uid()),
+    id: cleanId(sem.id) || uid(),
     name: String(sem.name || `Semester ${i + 1}`).slice(0, 80),
     courses: Array.isArray(sem.courses) ? sem.courses.map(sanitizeCourse).filter(Boolean) : [],
-    goal: sem.goal == null || sem.goal === '' || Number.isNaN(Number(sem.goal)) ? null : Number(sem.goal),
+    goal: sem.goal == null || sem.goal === '' || !Number.isFinite(Number(sem.goal)) ? null : Number(sem.goal),
     schedule: Array.isArray(sem.schedule) ? sem.schedule.map(sanitizeSlot).filter(Boolean) : [],
     tasks: Array.isArray(sem.tasks) ? sem.tasks.map(sanitizeTask).filter(Boolean) : [],
-    attendance: sem.attendance && typeof sem.attendance === 'object' ? Object.fromEntries(Object.entries(sem.attendance).map(([k, v]) => [String(k), { absent: Math.max(0, Number(v && v.absent) || 0), max: Math.max(0, Number(v && v.max) || 0) }])) : {},
+    attendance: sem.attendance && typeof sem.attendance === 'object' ? Object.fromEntries(Object.entries(sem.attendance).map(([k, v]) => [cleanId(k), { absent: Math.max(0, Number(v && v.absent) || 0), max: Math.max(0, Number(v && v.max) || 0) }])) : {},
     createdAt: Number(sem.createdAt) || now,
     updatedAt: Number(sem.updatedAt) || now,
   };
@@ -211,17 +237,17 @@ function sanitizeCourse(c) {
   if (!c || typeof c !== 'object') return null;
   const mode = MODES.includes(c.mode) ? c.mode : 'letter';
   return {
-    id: String(c.id || uid()),
+    id: cleanId(c.id) || uid(),
     name: String(c.name || '').slice(0, 120),
     code: String(c.code || '').slice(0, 20),
     mode,
     grade: c.grade == null ? '' : String(c.grade).slice(0, 12),
-    credits: c.credits === '' || c.credits == null ? '' : Number(c.credits),
-    rawScore: c.rawScore == null ? '' : c.rawScore === '' ? '' : Number(c.rawScore),
-    rawTotal: c.rawTotal == null ? '' : c.rawTotal === '' ? '' : Number(c.rawTotal),
+    credits: numOr(c.credits, ''),
+    rawScore: numOr(c.rawScore, ''),
+    rawTotal: numOr(c.rawTotal, ''),
     category: CATEGORIES.includes(c.category) ? c.category : '',
     note: String(c.note || '').slice(0, 300),
-    retakeOf: c.retakeOf ? String(c.retakeOf) : null,
+    retakeOf: cleanId(c.retakeOf) || null,
   };
 }
 
@@ -230,11 +256,11 @@ function sanitizeSlot(x) {
   const day = Number(x.day);
   if (Number.isNaN(day) || day < 0 || day > 6) return null;
   const time = (v, d) => (/^\d{2}:\d{2}$/.test(String(v)) ? String(v) : d);
-  return { id: String(x.id || uid()), courseId: x.courseId ? String(x.courseId) : null, title: String(x.title || '').slice(0, 80), day, start: time(x.start, '09:00'), end: time(x.end, '10:00'), room: String(x.room || '').slice(0, 40), kind: ['lecture', 'section', 'lab', 'other'].includes(x.kind) ? x.kind : 'lecture' };
+  return { id: cleanId(x.id) || uid(), courseId: cleanId(x.courseId) || null, title: String(x.title || '').slice(0, 80), day, start: time(x.start, '09:00'), end: time(x.end, '10:00'), room: String(x.room || '').slice(0, 40), kind: ['lecture', 'section', 'lab', 'other'].includes(x.kind) ? x.kind : 'lecture' };
 }
 function sanitizeTask(x) {
   if (!x || typeof x !== 'object') return null;
-  return { id: String(x.id || uid()), courseId: x.courseId ? String(x.courseId) : null, title: String(x.title || '').slice(0, 120), due: /^\d{4}-\d{2}-\d{2}$/.test(String(x.due)) ? String(x.due) : '', type: ['assignment', 'quiz', 'exam', 'project', 'other'].includes(x.type) ? x.type : 'assignment', done: !!x.done, createdAt: Number(x.createdAt) || Date.now() };
+  return { id: cleanId(x.id) || uid(), courseId: cleanId(x.courseId) || null, title: String(x.title || '').slice(0, 120), due: /^\d{4}-\d{2}-\d{2}$/.test(String(x.due)) ? String(x.due) : '', type: ['assignment', 'quiz', 'exam', 'project', 'other'].includes(x.type) ? x.type : 'assignment', done: !!x.done, createdAt: Number(x.createdAt) || Date.now() };
 }
 function sanitizeCurriculumItem(x) {
   if (!x || typeof x !== 'object') return null;
@@ -242,7 +268,7 @@ function sanitizeCurriculumItem(x) {
   const name = String(x.name || '').trim().slice(0, 120);
   if (!code && !name) return null;
   return {
-    id: String(x.id || uid()), code, name,
+    id: cleanId(x.id) || uid(), code, name,
     credits: Math.max(0, Number(x.credits) || 0),
     category: CATEGORIES.includes(x.category) ? x.category : '',
     prereqs: Array.isArray(x.prereqs) ? x.prereqs.map(p => String(p).trim()).filter(Boolean).slice(0, 10) : [],
@@ -593,7 +619,7 @@ export function loadDemo(names) {
     { id: uid(), courseId: cid(3), day: 2, start: '09:00', end: '10:30', room: 'A105', kind: 'lecture', title: '' },
     { id: uid(), courseId: cid(2), day: 3, start: '12:00', end: '13:30', room: 'C12', kind: 'section', title: '' },
   ];
-  const d = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+  const d = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };   // تاريخ محلي (مش UTC)
   last.tasks = [
     { id: uid(), courseId: cid(0), title: names.tasks[0], due: d(2), type: 'assignment', done: false, createdAt: Date.now() },
     { id: uid(), courseId: cid(2), title: names.tasks[1], due: d(5), type: 'quiz', done: false, createdAt: Date.now() },
@@ -654,13 +680,13 @@ export function mergeStates(a, b) {
 }
 
 export function hasData(s = state) {
-  return s.semesters.some(x => x.courses.length > 0) || s.semesters.length > 1;
+  return s.semesters.some(x => x.courses.length > 0) || s.semesters.length > 1 || !!s.prior;
 }
 
 // ---------- مشاركة عبر الرابط ----------
 export function encodeShare(s = state) {
   const payload = {
-    n: s.studentName, sc: s.scale, rm: s.rawMethod, rp: s.retakePolicy,
+    n: s.studentName, pr: s.prior || undefined, sc: s.scale, rm: s.rawMethod, rp: s.retakePolicy,
     sem: s.semesters.map(x => ({ n: x.name, g: x.goal, c: x.courses.map(c => [c.name, c.mode, c.grade, c.credits, c.rawScore, c.rawTotal, c.category, c.id, c.retakeOf]) })),
   };
   const json = JSON.stringify(payload);
@@ -678,6 +704,7 @@ export function decodeShare(str) {
     const p = JSON.parse(new TextDecoder().decode(bytes));
     const s = defaultState();
     s.studentName = p.n || '';
+    s.prior = p.pr || null;
     if (p.sc) s.scale = normalizeScale(p.sc);
     s.rawMethod = p.rm === 'linear' ? 'linear' : 'thresholds';
     s.retakePolicy = p.rp === 'average' ? 'average' : 'replace';

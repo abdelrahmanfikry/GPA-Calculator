@@ -1,6 +1,6 @@
 // تصدير Excel حقيقي (SheetJS) وPDF مباشر (html2canvas + jsPDF) — المكتبات تُحمَّل عند الحاجة فقط.
 import { state } from './store.js';
-import { cumulativeStats, coursePoints, coursePercent, fmt } from './gpa.js';
+import { cumulativeFor, coursePoints, coursePercent, fmt } from './gpa.js';
 import { t } from './i18n.js';
 import { gradeLabel, download } from './export.js';
 
@@ -16,11 +16,11 @@ function loadScript(src) {
 }
 
 export async function exportXLSX() {
-  await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+  await loadScript('vendor/xlsx.full.min.js');
   const XLSX = window.XLSX;
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: state.lang === 'ar' }] };
-  const cum = cumulativeStats(state.semesters, state.scale, state.rawMethod, state.retakePolicy);
+  const cum = cumulativeFor(state);
 
   // ورقة الملخص
   const summary = [
@@ -62,8 +62,8 @@ export async function exportXLSX() {
 /** PDF مباشر من عنصر التقرير: يرسم الـ DOM لصورة ثم يقسمها على صفحات A4 */
 export async function exportPDF(el, filename = 'gpa-report.pdf') {
   await Promise.all([
-    loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'),
-    loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'),
+    loadScript('vendor/html2canvas.min.js'),
+    loadScript('vendor/jspdf.umd.min.js'),
   ]);
   const bg = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim() || '#fff';
   const canvas = await window.html2canvas(el, { scale: 2, backgroundColor: bg, useCORS: true, logging: false, windowWidth: Math.max(el.scrollWidth, 900) });

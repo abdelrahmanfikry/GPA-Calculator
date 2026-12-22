@@ -56,7 +56,7 @@ export function renderPlan() {
   $('planTable').innerHTML = levels.map(l => `
     <tbody>
       <tr class="lvl"><td colspan="7">${l ? `${t('planLevel')} ${l}` : '—'}</td></tr>
-      ${byLevel.get(l).map(r => `<tr class="st-${r.status}" data-id="${r.item.id}">
+      ${byLevel.get(l).map(r => `<tr class="st-${r.status}" data-id="${escapeHtml(r.item.id)}">
         <td><strong>${escapeHtml(r.item.code)}</strong></td><td>${escapeHtml(r.item.name)}</td><td class="num">${r.item.credits}</td>
         <td>${r.item.prereqs.map(p => `<span class="chip sm">${escapeHtml(p)}</span>`).join(' ') || '—'}</td>
         <td>${r.item.category ? t('categories.' + r.item.category) : '—'}</td>
@@ -71,14 +71,14 @@ export function renderPlan() {
 
 function guessStart() {
   const m = new Date().getMonth();
-  return m >= 8 || m <= 0 ? 'fall' : m <= 4 ? 'spring' : 'summer';
+  return m >= 8 ? 'fall' : m <= 4 ? 'spring' : 'summer';   // يناير = التخطيط للترم الثاني
 }
 
 function renderGenerated() {
   const cur = S.state.curriculum;
   if (!cur.length) return;
   if (!$('planStartTerm').value) $('planStartTerm').value = guessStart();
-  if (!$('planStartYear').value) $('planStartYear').value = new Date().getFullYear() + (guessStart() === 'fall' && new Date().getMonth() <= 0 ? 0 : 0);
+  if (!$('planStartYear').value) $('planStartYear').value = new Date().getFullYear();
   if (!$('planMaxCreditsIn').value) $('planMaxCreditsIn').value = S.state.maxCredits || 18;
   const status = curriculumStatus(cur, S.state.semesters, S.state.scale, S.state.rawMethod, S.state.activeSemesterId);
   const { plan, unplaced } = planRemaining(cur, status, {

@@ -1,6 +1,6 @@
 // التصدير: CSV، JSON، رابط مشاركة، وتقرير الطباعة (اللي بيطلع PDF من المتصفح بدعم كامل للعربي).
 import { state, encodeShare } from './store.js';
-import { cumulativeStats, coursePoints, coursePercent, letterForPercent, fmt, standing, percentOf, replacedCourseIds } from './gpa.js';
+import { cumulativeFor, coursePoints, coursePercent, letterForPercent, fmt, standing, percentOf, replacedCourseIds } from './gpa.js';
 import { t, formatDate } from './i18n.js';
 
 export function escapeHtml(s) {
@@ -20,11 +20,14 @@ export function gradeLabel(c) {
   if (c.mode === 'raw') return `${c.rawScore}/${c.rawTotal}`;
   if (c.mode === 'pf') return c.grade === 'F' ? t('fail') : t('pass');
   if (c.mode === 'w') return t('withdrawn');
-  return String(c.grade ?? '');
+  return c.grade === '' || c.grade == null ? '' : String(c.grade);
 }
 
+/** اسم مادة بيبدأ بـ = أو @ كان إكسل هينفّذه كمعادلة */
+function csvSafe(v) { const s = String(v ?? ''); return typeof v === 'string' && /^[=@+\-\t]/.test(s) && Number.isNaN(Number(s)) ? "'" + s : s; }
+
 export function exportCSV() {
-  const rows = [['Semester', 'Course', 'Mode', 'Grade', 'Points', 'Credits', 'Percent', 'Category', 'Retake', 'Note']];
+  const rows = [...(state.prior ? [['Previous record', '', '', state.prior.gpa, '', state.prior.credits], []] : []), ['Semester', 'Course', 'Mode', 'Grade', 'Points', 'Credits', 'Percent', 'Category', 'Retake', 'Note']];
   for (const s of state.semesters) {
     for (const c of s.courses) {
       const p = coursePoints(c, state.scale, state.rawMethod);
@@ -32,10 +35,10 @@ export function exportCSV() {
       rows.push([s.name, c.name, c.mode, gradeLabel(c), p == null ? '' : p.toFixed(2), c.credits, pct == null ? '' : pct.toFixed(1), c.category || '', c.retakeOf ? 'yes' : '', c.note || '']);
     }
   }
-  const cum = cumulativeStats(state.semesters, state.scale, state.rawMethod, state.retakePolicy);
+  const cum = cumulativeFor(state);
   rows.push([]);
   rows.push(['Cumulative GPA', fmt(cum.gpa), 'Credits', cum.credits, 'Earned', cum.earned]);
-  const csv = '﻿' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const csv = '﻿' + rows.map(r => r.map(v => `"${csvSafe(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
   download(`gpa-${new Date().toISOString().slice(0, 10)}.csv`, csv, 'text/csv;charset=utf-8');
 }
 
@@ -65,8 +68,8 @@ export function shareURL() {
 
 /** يبني HTML التقرير داخل الحاوية (نفس الصفحة، والطباعة بتخفي الباقي) */
 export function renderReport(container) {
-  const cum = cumulativeStats(state.semesters, state.scale, state.rawMethod, state.retakePolicy);
-  const excluded = replacedCourseIds(state.semesters, state.retakePolicy);
+  const cum = cumulativeFor(state);
+  const excluded = replacedCourseIds(state.semesters, state.retakePolicy, state.scale, state.rawMethod);
   const st = standing(cum.gpa, state.scale.max);
   const pct = percentOf(cum.gpa, state.scale.max);
   const meta = [state.university, state.major].filter(Boolean).join(' · ');
@@ -86,6 +89,7 @@ export function renderReport(container) {
         <div class="kpi"><span class="kpi-label">${t('standingLabel')}</span><span class="kpi-value small">${st ? t('standing.' + st) : '—'}</span></div>
       </div>
     </header>`;
+  if (cum.prior) html += `<p class="report-prior">${t('priorLine', { gpa: fmt(cum.prior.gpa), credits: cum.prior.credits })}</p>`;
 
   if (!state.semesters.length) {
     html += `<p class="empty">${t('noSemesters')}</p>`;
@@ -109,7 +113,7 @@ export function renderReport(container) {
     sem.courses.forEach((c, i) => {
       const p = coursePoints(c, state.scale, state.rawMethod);
       const pctc = coursePercent(c);
-      let g = escapeHtml(gradeLabel(c));
+      let g = `<bdi dir="${c.mode === 'pf' || c.mode === 'w' ? 'auto' : 'ltr'}">${escapeHtml(gradeLabel(c))}</bdi>`;
       if (c.mode === 'raw' && pctc != null) {
         const letter = letterForPercent(pctc, state.scale);
         g += ` <span class="muted">(${fmt(pctc, 1)}%${letter ? ' · ' + escapeHtml(letter) : ''})</span>`;
@@ -126,7 +130,7 @@ export function renderReport(container) {
 
   html += `<section class="report-scale">
     <h3>${t('scaleTitle')}</h3>
-    <div class="scale-chips">${state.scale.grades.map(g => `<span class="chip">${escapeHtml(g.key)} = ${g.points}${g.minPercent != null ? ` <span class="muted">(≥${g.minPercent}%)</span>` : ''}</span>`).join('')}</div>
+    <div class="scale-chips">${state.scale.grades.map(g => `<span class="chip" dir="ltr">${escapeHtml(g.key)} = ${g.points}${g.minPercent != null ? ` <span class="muted">(≥${g.minPercent}%)</span>` : ''}</span>`).join('')}</div>
   </section>`;
   container.innerHTML = html;
 }

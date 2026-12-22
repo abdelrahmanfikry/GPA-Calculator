@@ -13,7 +13,7 @@ export function letterForPercent(percent, scale) {
   if (percent == null || Number.isNaN(percent)) return null;
   const grades = sortedGrades(scale).filter(g => g.minPercent != null);
   for (const g of grades) {
-    if (percent >= g.minPercent) return g.key;
+    if (percent + 1e-9 >= g.minPercent) return g.key;   // 1e-9: خطأ التقريب ما يضيّعش درجة على الحد
   }
   return grades.length ? grades[grades.length - 1].key : null;
 }
@@ -46,7 +46,7 @@ export function coursePoints(course, scale, method = 'thresholds') {
       const s = Number(course.rawScore);
       const t = Number(course.rawTotal);
       if (course.rawScore === '' || course.rawTotal === '' || Number.isNaN(s) || Number.isNaN(t) || t <= 0 || s < 0 || s > t) return null;
-      const percent = (s / t) * 100;
+      const percent = (s * 100) / t;
       if (method === 'linear') return (percent / 100) * scale.max;
       const letter = letterForPercent(percent, scale);
       return letter != null && typeof map[letter] === 'number' ? map[letter] : (percent / 100) * scale.max;
@@ -60,13 +60,62 @@ export function coursePercent(course) {
   if (course.mode !== 'raw') return null;
   const s = Number(course.rawScore);
   const t = Number(course.rawTotal);
-  if (Number.isNaN(s) || Number.isNaN(t) || t <= 0) return null;
-  return (s / t) * 100;
+  if (course.rawScore === '' || course.rawTotal === '' || course.rawScore == null || Number.isNaN(s) || Number.isNaN(t) || t <= 0) return null;
+  return (s * 100) / t;
 }
 
 export function validCredits(credits) {
   const c = Number(credits);
-  return !Number.isNaN(c) && c > 0 ? c : null;
+  return Number.isFinite(c) && c > 0 ? c : null;
+}
+
+/** مادة مسجّلة لسه من غير درجة (مش غلط، بس مستنية) */
+export function isPending(course) {
+  if (!isGraded(course)) return false;
+  return course.mode === 'raw' ? course.rawScore === '' || course.rawScore == null : course.grade === '' || course.grade == null;
+}
+
+/** هل الرمز ده رسوب؟ (في السلم الخليجي F = 1.0 نقطة، فالنقاط وحدها مش كفاية) */
+function isFailGrade(g) { return g.points <= 0 || /^(F|FF|راسب)$/i.test(g.key); }
+
+/** أقل نقاط للنجاح في السلم */
+export function passPoints(scale) {
+  if (scale.passPoints != null) return scale.passPoints;
+  const pass = scale.grades.filter(g => !isFailGrade(g)).map(g => g.points);
+  return pass.length ? Math.min(...pass) : 0;
+}
+
+/** هل المادة ناجحة (تُحسب ساعاتها للتخرج)؟ الدرجة الخام بتتقاس بحد النسبة مش بالنقاط */
+export function coursePassed(course, scale, method) {
+  if (course.mode === 'w') return false;
+  if (course.mode === 'pf') return course.grade !== 'F';
+  const p = coursePoints(course, scale, method);
+  if (p == null) return false;
+  const key = course.mode === 'letter' ? course.grade : course.mode === 'raw' ? letterForPercent(coursePercent(course), scale) : null;
+  const g = key != null ? scale.grades.find(x => x.key === key) : null;
+  return g ? !isFailGrade(g) : p + 1e-9 >= passPoints(scale);
+}
+
+/** الإعادة تحل محل القديمة بس لما يبقى ليها نتيجة فعلاً (مش منسحب ولا لسه بدون درجة) */
+function retakeCounts(c, scale, method) {
+  if (c.mode === 'w') return false;
+  if (c.mode === 'pf') return c.grade !== 'F';
+  if (validCredits(c.credits) == null || isPending(c)) return false;
+  return scale ? coursePoints(c, scale, method) != null : true;
+}
+
+/** خريطة الإعادة: المادة الجديدة ← القديمة، من غير الحلقات (أ تعيد ب وب تعيد أ) */
+function retakeLinks(semesters) {
+  const all = new Map();
+  for (const s of semesters) for (const c of s.courses) all.set(c.id, c);
+  const links = new Map();
+  for (const [id, c] of all) if (c.retakeOf && c.retakeOf !== id && all.has(c.retakeOf)) links.set(id, c.retakeOf);
+  for (const id of [...links.keys()]) {
+    const seen = new Set([id]);
+    let cur = links.get(id);
+    while (cur != null) { if (seen.has(cur)) { links.delete(id); break; } seen.add(cur); cur = links.get(cur); }
+  }
+  return { all, links };
 }
 
 /**
@@ -74,11 +123,40 @@ export function validCredits(credits) {
  * policy 'replace': المادة القديمة تخرج من التراكمي (تبقى في معدل فصلها).
  * policy 'average': الاثنان يُحسبان. policy 'none': نفس average.
  */
-export function replacedCourseIds(semesters, policy) {
+export function replacedCourseIds(semesters, policy, scale = null, method = 'thresholds') {
   const out = new Set();
   if (policy !== 'replace') return out;
-  for (const s of semesters) for (const c of s.courses) if (c.retakeOf) out.add(c.retakeOf);
+  const { all, links } = retakeLinks(semesters);
+  for (const [id, old] of links) if (retakeCounts(all.get(id), scale, method)) out.add(old);
   return out;
+}
+
+/** ساعات اتحسبت مرتين لأن المادة وإعادتها ناجحين (ساعات التخرج بتتحسب مرة واحدة) */
+function duplicateEarned(semesters, scale, method) {
+  const { all, links } = retakeLinks(semesters);
+  const root = (id) => { while (links.has(id)) id = links.get(id); return id; };
+  const groups = new Map();
+  for (const [id, c] of all) {
+    if (!links.has(id) && ![...links.values()].includes(id)) continue;
+    const cr = validCredits(c.credits);
+    if (cr == null || !coursePassed(c, scale, method)) continue;
+    const k = root(id);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(cr);
+  }
+  let dup = 0;
+  for (const list of groups.values()) dup += list.reduce((a, b) => a + b, 0) - Math.max(...list);
+  return dup;
+}
+
+/** السجل السابق (معدل وساعات قبل استخدام الموقع)؛ null لو ناقص أو غير منطقي */
+export function validPrior(prior, scale) {
+  if (!prior) return null;
+  const credits = validCredits(prior.credits);
+  if (credits == null || prior.gpa === '' || prior.gpa == null) return null;
+  const gpa = Number(prior.gpa);
+  if (!Number.isFinite(gpa) || gpa < 0 || gpa > scale.max + 1e-9) return null;
+  return { gpa, credits };
 }
 
 /** إحصائيات فصل: المعدل، الساعات، عدد المواد الصالحة/الغلط، الساعات المكتسبة */
@@ -88,7 +166,8 @@ export function semesterStats(semester, scale, method, excluded = new Set()) {
   let earned = 0;          // ساعات مكتسبة للتخرج (بما فيها ناجح بدون تقدير)
   let attempted = 0;       // كل الساعات المسجلة (عدا المنسحب)
   let valid = 0;
-  let invalid = 0;
+  let invalid = 0;         // ناقصة أو غلط (بما فيها اللي لسه بدون درجة)
+  let pending = 0, pendingCredits = 0;
   let rawScore = 0;
   let rawTotal = 0;
   let allRaw = semester.courses.length > 0;
@@ -104,12 +183,15 @@ export function semesterStats(semester, scale, method, excluded = new Set()) {
       continue;
     }
     const p = coursePoints(c, scale, method);
-    if (p == null || cr == null) { invalid++; allRaw = false; continue; }
+    if (p == null || cr == null) {
+      invalid++; allRaw = false;
+      if (cr != null && isPending(c)) { pending++; pendingCredits += cr; }
+      continue;
+    }
     quality += p * cr;
     credits += cr;
     attempted += cr;
-    const passPoints = scale.passPoints != null ? scale.passPoints : Math.min(...scale.grades.filter(g => g.points > 0).map(g => g.points));
-    if (p >= passPoints) earned += cr;
+    if (coursePassed(c, scale, method)) earned += cr;
     valid++;
     if (!excluded.has(c.id)) { cumQuality += p * cr; cumCredits += cr; }
     if (c.mode === 'raw') { rawScore += Number(c.rawScore); rawTotal += Number(c.rawTotal); }
@@ -123,6 +205,8 @@ export function semesterStats(semester, scale, method, excluded = new Set()) {
     attempted,
     valid,
     invalid,
+    pending,
+    pendingCredits,
     count: semester.courses.length,
     cumQuality,
     cumCredits,
@@ -130,14 +214,15 @@ export function semesterStats(semester, scale, method, excluded = new Set()) {
   };
 }
 
-/** المعدل التراكمي عبر كل الفصول (مرجّح بالساعات) مع سياسة الإعادة */
-export function cumulativeStats(semesters, scale, method, policy = 'replace') {
-  const excluded = replacedCourseIds(semesters, policy);
-  let quality = 0;
-  let credits = 0;
-  let earned = 0;
-  let attempted = 0;
-  let courses = 0;
+/** المعدل التراكمي عبر كل الفصول (مرجّح بالساعات) مع سياسة الإعادة والسجل السابق (اختياري) */
+export function cumulativeStats(semesters, scale, method, policy = 'replace', prior = null) {
+  const excluded = replacedCourseIds(semesters, policy, scale, method);
+  const before = validPrior(prior, scale);
+  let quality = before ? before.gpa * before.credits : 0;
+  let credits = before ? before.credits : 0;
+  let earned = credits;
+  let termAttempted = 0;
+  let courses = 0, pending = 0, pendingCredits = 0;
   const perSemester = [];
   for (const s of semesters) {
     const st = semesterStats(s, scale, method, excluded);
@@ -145,18 +230,33 @@ export function cumulativeStats(semesters, scale, method, policy = 'replace') {
     quality += st.cumQuality;
     credits += st.cumCredits;
     earned += st.earned;
-    attempted += st.attempted;
+    termAttempted += st.attempted;
     courses += st.valid;
+    pending += st.pending;
+    pendingCredits += st.pendingCredits;
   }
-  // المعدل التراكمي بعد كل فصل (للرسم البياني) + الفرق عن الفصل السابق
-  let runQ = 0, runC = 0, prev = null;
-  for (const ps of perSemester) {
-    runQ += ps.cumQuality; runC += ps.cumCredits;
-    ps.cumulative = runC > 0 ? runQ / runC : null;
+  earned -= duplicateEarned(semesters, scale, method);
+  // التراكمي كما كان بعد كل فصل: الإعادة بتأثر من فصلها هي، مش بأثر رجعي + الفرق عن الفصل السابق
+  let prev = null;
+  perSemester.forEach((ps, i) => {
+    const upto = semesters.slice(0, i + 1);
+    const ex = replacedCourseIds(upto, policy, scale, method);
+    let q = before ? before.gpa * before.credits : 0, c = before ? before.credits : 0;
+    for (const s of upto) { const st = semesterStats(s, scale, method, ex); q += st.cumQuality; c += st.cumCredits; }
+    ps.cumulative = c > 0 ? q / c : null;
     ps.delta = prev != null && ps.gpa != null ? ps.gpa - prev : null;
     if (ps.gpa != null) prev = ps.gpa;
-  }
-  return { gpa: credits > 0 ? quality / credits : null, quality, credits, earned, attempted, courses, perSemester, excludedCount: excluded.size };
+  });
+  return {
+    gpa: credits > 0 ? quality / credits : null, quality, credits, earned,
+    attempted: termAttempted + (before ? before.credits : 0), termAttempted,
+    courses, pending, pendingCredits, perSemester, excludedCount: excluded.size, prior: before,
+  };
+}
+
+/** التراكمي لحالة التطبيق كاملة — الباب الوحيد اللي كل الشاشات بتحسب منه */
+export function cumulativeFor(state, semesters = state.semesters) {
+  return cumulativeStats(semesters, state.scale, state.rawMethod, state.retakePolicy, state.prior);
 }
 
 /** المعدل المطلوب في الفصل الجاي عشان توصل للهدف */
@@ -174,11 +274,24 @@ export function creditsNeeded(currentGPA, currentCredits, targetGPA, assumedGPA)
   return (currentCredits * (targetGPA - currentGPA)) / (assumedGPA - targetGPA);
 }
 
-/** تأثير إعادة مادة: المعدل الجديد لو الدرجة القديمة اتبدلت بالجديدة */
-export function retakeEffect(cumulative, oldPoints, newPoints, credits) {
+/**
+ * تأثير إعادة مادة على التراكمي.
+ * 'replace': القديمة تتبدل بالجديدة. 'average': الاثنين يتحسبوا، فالساعات بتزيد كمان.
+ */
+export function retakeEffect(cumulative, oldPoints, newPoints, credits, policy = 'replace') {
   if (!cumulative.credits) return null;
-  const q = cumulative.quality - oldPoints * credits + newPoints * credits;
-  return q / cumulative.credits;
+  if (policy !== 'replace') return (cumulative.quality + newPoints * credits) / (cumulative.credits + credits);
+  return (cumulative.quality - oldPoints * credits + newPoints * credits) / cumulative.credits;
+}
+
+/** توزيع الهدف على عدد فصول: المتوسط المطلوب في كل فصل لو قسّمت الطريق على 1، 2، … فصول */
+export function spreadTarget(currentGPA, currentCredits, targetGPA, perTerm, max, terms = 6) {
+  if (currentGPA == null || !(perTerm > 0)) return [];
+  return Array.from({ length: terms }, (_, i) => {
+    const credits = perTerm * (i + 1);
+    const required = requiredGPA(currentGPA, currentCredits, targetGPA, credits);
+    return { terms: i + 1, credits, required, reachable: required <= max + 1e-9, best: (currentGPA * currentCredits + max * credits) / (currentCredits + credits) };
+  });
 }
 
 /** التراكمي النهائي المتوقع لو أكملت الساعات المتبقية بمعدل معين */
@@ -197,6 +310,7 @@ export function percentOf(gpa, max) {
 export function standing(gpa, max) {
   if (gpa == null) return null;
   const r = gpa / max + 1e-9;
+  if (max === 5) return r >= 0.9 ? 'excellent' : r >= 0.75 ? 'veryGood' : r >= 0.55 ? 'good' : r >= 0.4 ? 'pass' : 'fail';   // نظام الـ5: 4.50 / 3.75 / 2.75 / 2.00
   if (r >= 0.925) return 'excellent';
   if (r >= 0.75) return 'veryGood';
   if (r >= 0.625) return 'good';
@@ -205,17 +319,27 @@ export function standing(gpa, max) {
 }
 
 export function fmt(n, digits = 2) {
-  if (n == null || Number.isNaN(n)) return '—';
-  return Number(n).toFixed(digits);
+  if (n == null || !Number.isFinite(Number(n))) return '—';
+  return roundTo(Number(n), digits).toFixed(digits);
 }
+/** تقريب عادي (النص لفوق) من غير غلط الكسور الثنائية: 2.675 ← 2.68 مش 2.67 */
+export function roundTo(n, digits = 2) { const f = 10 ** digits; return Math.sign(n) * Math.round(Math.abs(n) * f + 1e-7) / f; }
+/** للأرقام «المطلوبة»: نقرّب لفوق، لأن 3.501 لو اتعرضت 3.50 مش هتوصّل للهدف */
+export function fmtUp(n, digits = 2) { if (n == null || !Number.isFinite(n)) return '—'; const f = 10 ** digits; return (Math.ceil(n * f - 1e-6) / f).toFixed(digits); }
+/** أقصى حاجة ممكنة: نقرّب لتحت، عشان ما نعرضش رقم مش هيتوصل له */
+export function fmtDown(n, digits = 2) { if (n == null || !Number.isFinite(n)) return '—'; const f = 10 ** digits; return (Math.floor(n * f + 1e-6) / f).toFixed(digits); }
+/** الفرق بإشارته، معزول الاتجاه عشان الإشارة ما تنطّش الناحية التانية في العربي */
+export function signed(n, digits = 2) { return `\u2066${n >= 0 ? '+' : ''}${fmt(n, digits)}\u2069`; }
+/** المقارنة بالرقم زي ما بيظهر في كشف الدرجات (خانتين) */
+export function meets(gpa, goal) { return gpa != null && goal != null && roundTo(gpa) + 1e-9 >= goal; }
 
 // ================= رؤى وإحصائيات =================
 
 /** المواد الأكثر ضرراً بالتراكمي: الأثر = (التراكمي - نقاط المادة) × ساعاتها */
-export function worstCourses(semesters, scale, method, cum, limit = 5) {
+export function worstCourses(semesters, scale, method, cum, limit = 5, policy = 'replace') {
   const out = [];
   if (cum.gpa == null) return out;
-  const excluded = replacedCourseIds(semesters, 'replace');
+  const excluded = replacedCourseIds(semesters, 'replace', scale, method);   // اللي اتعادت خلاص مش مرشحة تاني
   for (const s of semesters) {
     for (const c of s.courses) {
       if (!isGraded(c) || excluded.has(c.id)) continue;
@@ -225,7 +349,7 @@ export function worstCourses(semesters, scale, method, cum, limit = 5) {
       const impact = (cum.gpa - p) * cr;
       if (impact <= 0) continue;
       // لو أعادها بأعلى درجة، التراكمي يبقى كام
-      const ifRetaken = retakeEffect(cum, p, scale.max, cr);
+      const ifRetaken = retakeEffect(cum, p, scale.max, cr, policy);
       out.push({ course: c, semester: s, points: p, credits: cr, impact, ifRetaken, gain: ifRetaken - cum.gpa });
     }
   }
@@ -300,7 +424,7 @@ export function achievements(semesters, cum, scale) {
   for (const p of cum.perSemester) { if (p.delta != null && p.delta > 0) { streak++; maxStreak = Math.max(maxStreak, streak); } else if (p.delta != null) streak = 0; }
   if (maxStreak >= 2) out.push('improving');
   if (cum.perSemester.some(p => p.delta != null && p.delta >= 0.3)) out.push('comeback');
-  if (cum.perSemester.some(p => p.goal != null && p.gpa != null && p.gpa >= p.goal)) out.push('goalHit');
+  if (cum.perSemester.some(p => p.goal != null && p.gpa != null && meets(p.gpa, p.goal))) out.push('goalHit');
   return out;
 }
 
@@ -341,45 +465,34 @@ export function convertGPA(value, fromMax, toMax) {
 
 /** تحليل نص ملصوق: كل سطر "اسم, درجة, ساعات" أو بتاب */
 export function parseBulk(text, scale) {
-  const letters = new Set(scale.grades.map(g => g.key.toUpperCase()));
+  const letters = new Map(scale.grades.map(g => [g.key.toUpperCase(), g.key]));
   const rows = [];
-  for (const raw of text.split(/\r?\n/)) {
+  for (const raw of westernDigits(text).split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
-    const parts = line.split(/\t|,|;|\|/).map(s => s.trim()).filter(s => s !== '');
+    const parts = line.split(/\t|,|،|;|؛|\|/).map(s => s.trim()).filter(s => s !== '');
     if (parts.length < 2) continue;
-    let name = parts[0], grade = parts[1], credits = parts[2] != null ? Number(parts[2]) : 3;
-    // لو أول عمود رقم ودرجة، ربما الترتيب معكوس
-    if (Number.isNaN(credits) || credits <= 0) credits = 3;
+    const name = parts[0];
+    const grade = parts[1].replace(/\s*%$/, '');
+    let credits = parts[2] != null ? Number(parts[2]) : 3;
+    if (!Number.isFinite(credits) || credits <= 0) credits = 3;
     const m = grade.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);
     if (m) rows.push({ name, mode: 'raw', rawScore: Number(m[1]), rawTotal: Number(m[2]), credits });
-    else if (letters.has(grade.toUpperCase())) rows.push({ name, mode: 'letter', grade: grade.toUpperCase(), credits });
+    else if (letters.has(grade.toUpperCase())) rows.push({ name, mode: 'letter', grade: letters.get(grade.toUpperCase()), credits });
     else if (/^p(ass)?$|^ناجح$/i.test(grade)) rows.push({ name, mode: 'pf', grade: 'P', credits });
     else if (/^w$|^منسحب$/i.test(grade)) rows.push({ name, mode: 'w', grade: '', credits });
-    else if (!Number.isNaN(Number(grade))) {
+    else if (Number.isFinite(Number(grade)) && Number(grade) >= 0) {
       const n = Number(grade);
-      if (n <= scale.max) rows.push({ name, mode: 'numeric', grade: String(n), credits });
-      else rows.push({ name, mode: 'raw', rawScore: n, rawTotal: 100, credits });
+      if (n <= scale.max && !/%$/.test(parts[1])) rows.push({ name, mode: 'numeric', grade: String(n), credits });
+      else if (n <= 100) rows.push({ name, mode: 'raw', rawScore: n, rawTotal: 100, credits });
     }
   }
   return rows;
 }
+/** ٣٫٥ ← 3.5 */
+export function westernDigits(s) { return String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.'); }
 
 // ================= النجاح، الاحتمالات، خطة التخرج =================
-
-/** أقل نقاط للنجاح في السلم (أقل درجة موجبة) */
-export function passPoints(scale) {
-  const pos = scale.grades.filter(g => g.points > 0).map(g => g.points);
-  return pos.length ? Math.min(...pos) : 0;
-}
-
-/** هل المادة ناجحة (تُحسب ساعاتها للتخرج)؟ */
-export function coursePassed(course, scale, method) {
-  if (course.mode === 'w') return false;
-  if (course.mode === 'pf') return course.grade !== 'F';
-  const p = coursePoints(course, scale, method);
-  return p != null && p >= passPoints(scale);
-}
 
 /** دالة التوزيع التراكمي للتوزيع الطبيعي المعياري */
 export function normalCdf(z) {
@@ -531,4 +644,33 @@ export function groupTasks(tasks, today = new Date()) {
   const byDue = (a, b) => (a.due || '9999').localeCompare(b.due || '9999');
   for (const k of Object.keys(g)) g[k].sort(byDue);
   return g;
+}
+
+// ---------- عدّاد الامتحانات والتنبيهات (دوال نقية) ----------
+/** YYYY-MM-DD بالتوقيت المحلي (مش UTC) */
+export function localISO(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+const dayDiff = (due, now) => Math.round((new Date(due + 'T00:00:00') - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+
+/** أقرب الامتحانات اللي لسه ماخلصتش (والكويزات لو quizzes=true) مع عدد الأيام الباقية */
+export function upcomingExams(tasks, today = new Date(), { limit = 3, quizzes = false } = {}) {
+  return (tasks || [])
+    .filter(x => x && !x.done && x.due && (x.type === 'exam' || (quizzes && x.type === 'quiz')))
+    .map(x => ({ ...x, days: dayDiff(x.due, today) }))
+    .filter(x => x.days >= 0)
+    .sort((a, b) => a.days - b.days || String(a.title).localeCompare(String(b.title)))
+    .slice(0, limit);
+}
+
+/** المهام اللي تستحق تنبيه الآن: مستحقة خلال leadDays يوم (0 = اليوم بس)، ولو اتحدد وقت يبقى بعده بس */
+export function tasksToRemind(tasks, now = new Date(), leadDays = 1, time = '') {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(time || '');
+  if (m && now.getHours() * 60 + now.getMinutes() < Number(m[1]) * 60 + Number(m[2])) return [];
+  const lead = Math.max(0, Number(leadDays) || 0);
+  return (tasks || [])
+    .filter(x => x && !x.done && x.due)
+    .map(x => ({ ...x, days: dayDiff(x.due, now) }))
+    .filter(x => x.days >= 0 && x.days <= lead)
+    .sort((a, b) => a.days - b.days);
 }

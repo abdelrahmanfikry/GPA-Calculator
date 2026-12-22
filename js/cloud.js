@@ -2,7 +2,7 @@
 // نفس مشروع الموقع القديم عشان الحسابات القديمة تشتغل.
 // التخزين في results/{uid}: الحقول القديمة (allResults) تُترك كما هي،
 // البروفايل الأساسي في الحقل v2، والبروفايلات الأخرى في profiles.<id>.
-import { state, replaceState, migrateLegacy, mergeStates, hasData, sanitize, subscribe, activeProfileId, listProfiles } from './store.js';
+import { state, replaceState, defaultState, migrateLegacy, mergeStates, hasData, sanitize, subscribe, activeProfileId, listProfiles } from './store.js';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyBRPCAJcbGNfG9xNLi7yEHPwGr_xRm2Nxo',
@@ -46,6 +46,7 @@ export function init(h) {
   auth.onAuthStateChanged(async (u) => {
     currentUser = u;
     adminUids = null;
+    cohortId = null; cohortLegacy = false; cohortSent = '';
     hooks.onUser(u);
     if (u) await pullOnLogin(u);
   });
@@ -54,16 +55,29 @@ export function init(h) {
   subscribe((s, reason) => {
     if (!currentUser || applyingRemote) return;
     if (reason === 'semester:active' || reason === 'setting:lang' || reason === 'setting:theme' || reason === 'profiles' || reason === 'view' || reason === 'view:exit') return;
-    if (reason === 'profile:switch') { pullOnLogin(currentUser); return; }
+    // الدفع المؤجَّل كان هيكتب بيانات البروفايل الجديد مكان القديم
+    if (reason === 'profile:switch') { clearTimeout(pushTimer); pullOnLogin(currentUser); return; }
     schedulePush();
   });
+  // لو قفل الصفحة قبل ما المهلة تخلص، ندفع فوراً
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && pushTimer) { clearTimeout(pushTimer); pushTimer = null; push().catch(() => {}); } });
 }
 
 function docRef(u) { return db.collection('results').doc(u.uid); }
-function fieldFor(id) { return id === 'main' ? 'v2' : `profiles.${id}`; }
 function readField(data, id) {
   if (id === 'main') return data.v2;
-  return data.profiles && data.profiles[id];
+  // نسخ قبل 3.0 كانت بتكتب حقل اسمه حرفياً "profiles.<id>" وتقراه من مكان تاني، فالبروفايلات ماكانتش بترجع
+  return (data.profiles && data.profiles[id]) || data[`profiles.${id}`];
+}
+
+// آخر نقطة تزامن لكل بروفايل على الجهاز ده: منها نعرف مين اللي اتغيّر، فما نسألش المستخدم إلا في تعارض حقيقي
+const SYNC_KEY = 'gpa.sync';
+function readMark() { try { return JSON.parse(localStorage.getItem(SYNC_KEY) || 'null') || {}; } catch { return {}; } }
+function writeMark(uid, pid, at) {
+  const m = readMark();
+  const p = m.uid === uid ? m.p || {} : {};
+  p[pid] = at;
+  try { localStorage.setItem(SYNC_KEY, JSON.stringify({ uid, p })); } catch { /* ignore */ }
 }
 
 async function pullOnLogin(u) {
@@ -72,6 +86,7 @@ async function pullOnLogin(u) {
     const pid = activeProfileId();
     const snap = await docRef(u).get();
     const data = snap.exists ? snap.data() : {};
+    cohortId = /^[a-z0-9]{12,40}$/.test(data.cohortId || '') ? data.cohortId : null;
     let remote = null;
     const raw = readField(data, pid);
     if (raw && typeof raw === 'object') {
@@ -86,26 +101,33 @@ async function pullOnLogin(u) {
       remote = migrateLegacy(data.allResults, legacyPoints);
     }
 
+    if (currentUser !== u || activeProfileId() !== pid) return;   // خرج أو بدّل البروفايل أثناء التحميل
     const local = state;
-    let next = null;
-    if (remote && hasData(remote) && hasData(local)) {
-      const same = JSON.stringify(stripVolatile(remote)) === JSON.stringify(stripVolatile(local));
-      if (!same) {
-        const choice = await hooks.resolveConflict();
-        if (choice === 'cloud') next = remote;
-        else if (choice === 'local') next = local;
-        else next = mergeStates(local, remote);
-      } else next = local;
-    } else if (remote && hasData(remote)) {
-      next = remote;
-    } else {
-      next = local;
+    const mark = readMark();
+    const base = mark.uid === u.uid && mark.p ? mark.p[pid] : null;
+    const foreign = !!mark.uid && mark.uid !== u.uid;              // البيانات اللي هنا بتاعة حساب تاني
+    const same = !!remote && canonical(remote) === canonical(local);
+    let next = local, asked = false;
+    if (same) next = local;
+    else if (remote && hasData(remote) && hasData(local)) {
+      if (base != null && remote.updatedAt <= base) next = local;            // السحابة زي ما سبناها
+      else if (base != null && local.updatedAt <= base) next = remote;       // الجهاز زي ما هو، والتعديل من جهاز تاني
+      else {
+        const choice = await hooks.resolveConflict('both'); asked = true;
+        next = choice === 'cloud' ? remote : choice === 'local' ? state : mergeStates(state, remote);
+      }
+    } else if (remote && hasData(remote)) next = remote;
+    else if (foreign && hasData(local)) {
+      const choice = await hooks.resolveConflict('foreign'); asked = true;
+      next = choice === 'cloud' ? defaultState() : state;
     }
-    next.lang = local.lang; next.theme = local.theme;
-    applyingRemote = true;
-    replaceState(next, 'cloud:pull');
-    applyingRemote = false;
-    await push();
+    if (next !== state) {
+      next.lang = state.lang; next.theme = state.theme;
+      applyingRemote = true;
+      try { replaceState(next, 'cloud:pull', { undoable: asked }); } finally { applyingRemote = false; }
+    }
+    if (canonical(state) !== (raw && remote ? canonical(remote) : '')) await push();
+    else writeMark(u.uid, pid, state.updatedAt);
     setStatus('synced');
   } catch (e) {
     console.error('pull failed', e);
@@ -113,15 +135,16 @@ async function pullOnLogin(u) {
   }
 }
 
-function stripVolatile(s) {
+/** نص ثابت الترتيب للمقارنة (Firestore ممكن يرجّع المفاتيح بترتيب مختلف) */
+function canonical(s) {
   const { lang, theme, activeSemesterId, updatedAt, ...rest } = s; // eslint-disable-line no-unused-vars
-  return rest;
+  return JSON.stringify(rest, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(x => [x, v[x]])) : v));
 }
 
 function schedulePush() {
   clearTimeout(pushTimer);
   setStatus('syncing');
-  pushTimer = setTimeout(() => push().catch(() => {}), 1200);
+  pushTimer = setTimeout(() => { pushTimer = null; push().catch(() => {}); }, 1200);
 }
 
 export async function push() {
@@ -130,8 +153,11 @@ export async function push() {
     const { lang, theme, ...v2 } = state; // eslint-disable-line no-unused-vars
     const pid = activeProfileId();
     const payload = { uid: currentUser.uid, email: currentUser.email || null, v2UpdatedAt: Date.now(), profilesMeta: listProfiles() };
-    payload[fieldFor(pid)] = v2;
-    await docRef(currentUser).set(payload, { merge: true });
+    const uid = currentUser.uid;
+    if (pid === 'main') payload.v2 = v2; else payload.profiles = { [pid]: v2 };
+    const at = state.updatedAt;
+    await docRef(currentUser).set(JSON.parse(JSON.stringify(payload)), { merge: true });   // JSON: يشيل undefined اللي Firestore بيرفضه
+    writeMark(uid, pid, at);
     if (state.cohortOptIn) cohortPublish().catch(() => {});
     setStatus('synced');
   } catch (e) {
@@ -168,12 +194,13 @@ function shortId(n = 7) { let s = ''; const r = crypto.getRandomValues(new Uint8
 /** يخزّن حمولة المشاركة ويرجع كود قصير */
 export async function createShortLink(payload) {
   if (!db) throw new Error('no db');
+  if (!currentUser) throw new Error('login');
   for (let i = 0; i < 3; i++) {
     const id = shortId();
     const ref = db.collection('shares').doc(id);
     const exists = (await ref.get()).exists;
     if (exists) continue;
-    await ref.set({ payload, createdAt: Date.now(), by: currentUser ? currentUser.uid : null });
+    await ref.set({ payload, createdAt: Date.now() });   // المستند مقروء للعامة، فمفيش داعي لمعرّف الحساب
     return id;
   }
   throw new Error('collision');
@@ -185,27 +212,56 @@ export async function resolveShortLink(id) {
 }
 
 // ---------- مقارنة الدفعة (cohort/{uid}) — مجهولة ----------
+// المستند كان اسمه هو معرّف الحساب نفسه، فالمقارنة ماكانتش مجهولة. دلوقتي رقم عشوائي محفوظ عند صاحبه في results/{uid}.cohortId.
+// القواعد القديمة بتقبل معرّف الحساب بس، فلو رفضت الرقم العشوائي بنرجع للطريقة القديمة لحد ما القواعد الجديدة تتنشر.
 let cohortStatsProvider = null;
+let cohortId = null, cohortLegacy = false, cohortSent = '';
 export function setCohortStatsProvider(fn) { cohortStatsProvider = fn; }
 
 export async function cohortPublish() {
   if (!db || !currentUser || !cohortStatsProvider) return;
   const st = cohortStatsProvider();
   if (!st || st.gpa == null) return;
-  await db.collection('cohort').doc(currentUser.uid).set({
+  const data = {
     gpa: Math.round(st.gpa * 100) / 100, credits: st.credits, scaleMax: st.scaleMax,
     university: (st.university || '').trim().slice(0, 60) || null, semesters: st.semesters,
-    updatedAt: Date.now(),
-  });
+  };
+  const key = JSON.stringify(data);
+  if (key === cohortSent) return;      // مفيش كتابة جديدة لو المعدل ما اتغيّرش
+  const uid = currentUser.uid, col = db.collection('cohort'), body = { ...data, updatedAt: Date.now() };
+  if (!cohortLegacy) {
+    try {
+      if (!cohortId) {
+        const id = shortId(20);
+        await docRef(currentUser).set({ cohortId: id }, { merge: true });
+        cohortId = id;
+      }
+      await col.doc(cohortId).set(body);
+      cohortSent = key;
+      col.doc(uid).delete().catch(() => {});   // المستند القديم اللي باسم الحساب
+      return;
+    } catch (e) { if (!e || e.code !== 'permission-denied') throw e; cohortLegacy = true; }
+  }
+  await col.doc(uid).set(body);
+  cohortSent = key;
 }
 export async function cohortRemove() {
   if (!db || !currentUser) return;
-  await db.collection('cohort').doc(currentUser.uid).delete().catch(() => {});
+  cohortCache = null; cohortSent = '';
+  const col = db.collection('cohort');
+  if (cohortId) await col.doc(cohortId).delete().catch(() => {});
+  // القواعد المنشورة قديماً بترفض الحذف في صمت، فبيانات اللي لغى المشاركة كانت بتفضل موجودة: نفرّغها كحل بديل
+  const ref = col.doc(currentUser.uid);
+  await ref.delete().catch(() => ref.set({ gpa: 0, credits: 0, scaleMax: 0, university: null, semesters: 0, updatedAt: Date.now() }).catch(() => {}));
 }
+let cohortCache = null;   // { scaleMax, at, rows } — كل فتح لصفحة الإحصائيات كان بيقرا لحد 1000 مستند
 export async function cohortFetch(scaleMax) {
   if (!db || !currentUser) return [];
-  const snap = await db.collection('cohort').where('scaleMax', '==', scaleMax).limit(1000).get();
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  if (cohortCache && cohortCache.scaleMax === scaleMax && Date.now() - cohortCache.at < 30 * 60000) return cohortCache.rows;
+  const snap = await db.collection('cohort').where('scaleMax', '==', scaleMax).limit(300).get();
+  const rows = snap.docs.map(d => d.data()).filter(r => typeof r.gpa === 'number' && r.gpa >= 0 && r.gpa <= scaleMax);
+  cohortCache = { scaleMax, at: Date.now(), rows };
+  return rows;
 }
 
 // ---------- الإدارة (meta/admins: { uids: [...] }) ----------
@@ -218,8 +274,8 @@ export async function isAdmin() {
 }
 export async function adminStats() {
   if (!db) return null;
-  const snap = await db.collection('cohort').limit(2000).get();
-  const rows = snap.docs.map(d => d.data());
+  const snap = await db.collection('cohort').limit(1000).get();
+  const rows = snap.docs.map(d => d.data()).filter(r => Number(r.scaleMax) > 0);
   const week = Date.now() - 7 * 86400000;
   const byScale = {}; const byUni = {};
   let sum = 0, n = 0;

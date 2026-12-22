@@ -150,6 +150,17 @@ export const STRINGS = {
     assistantPh: 'اكتب سؤالك…', send: 'إرسال',
     quick: ['معدلي كام؟', 'محتاج إيه عشان أوصل 3.5؟', 'أعيد إيه؟', 'إزاي أحفظ نتائجي؟'],
     // الجدول والمهام
+    // 3.0
+    more: 'المزيد', creditsWord: 'ساعة', semCreditsLabel: 'ساعات الفصل', inputKind: 'طريقة الإدخال', pickGrade: 'اختر',
+    pendingShort: 'بدون درجة بعد', pendingNote: '{n} مادة لسه بدون درجة ({c} ساعة) — مش داخلة في المعدل',
+    skyNote: 'عرض العمود = ساعات المادة، وارتفاعه = نقاطها. الخط الأحمر هو معدلك: متوسط الارتفاع.',
+    skyAllTitle: 'شكل سجلك', skyAllNote: 'كل عمود فصل: عرضه ساعاته وارتفاعه معدله. الخط الأحمر هو التراكمي.',
+    priorAdd: 'عندي معدل سابق وساعات', priorTitle: 'السجل السابق', priorIntro: 'لو خلّصت فصول قبل كده ومش عايز تدخلها مادة مادة، اكتب معدلك التراكمي وساعاتك وهيدخلوا في الحساب.',
+    priorGpa: 'المعدل التراكمي السابق', priorCredits: 'الساعات المحسوبة', priorLine: 'سجل سابق: {gpa} على {credits} ساعة',
+    priorBad: 'اكتب معدل بين 0 و {max} وعدد ساعات أكبر من صفر', attendanceLast: 'وصلت للحد — أي غياب جديد حرمان',
+    usePending: 'احسب على المواد اللي لسه بدون درجة ({n} ساعة)',
+    spreadTitle: 'لو وزّعت الهدف على أكتر من فصل ({n} ساعة في الفصل)', spreadTerms: 'عدد الفصول', spreadNeed: 'المتوسط المطلوب في كل فصل', spreadNo: 'غير ممكن — أقصى تراكمي {best}',
+    foreignTitle: 'البيانات دي من حساب تاني', foreignText: 'على الجهاز ده بيانات كانت متزامنة مع حساب مختلف. تنقلها للحساب الحالي ولا تبدأ بسجل فاضي؟', foreignEmpty: 'ابدأ بسجل فاضي', foreignMove: 'انقلها للحساب الحالي',
     nav_schedule: 'الجدول', nav_plan: 'خطة التخرج', nav_admin: 'الإدارة',
     scheduleTitle: 'جدول المحاضرات', tasksTitle: 'المهام والتسليمات', attendanceTitle: 'الغياب',
     addSlot: 'إضافة محاضرة', editSlot: 'تعديل المحاضرة', slotCourse: 'المادة', slotDay: 'اليوم', slotStart: 'من', slotEnd: 'إلى', slotRoom: 'القاعة', slotKind: 'النوع', slotTitle: 'عنوان (لو بدون مادة)',
@@ -180,7 +191,7 @@ export const STRINGS = {
     // بروفايلات
     profilesTitle: 'البروفايلات', profilesIntro: 'أكثر من طالب أو برنامج على نفس الجهاز — كل بروفايل ببياناته وإعداداته.', profileMain: 'الأساسي', addProfile: 'بروفايل جديد', profileName: 'اسم البروفايل', switchProfile: 'تبديل', deleteProfile: 'حذف البروفايل', confirmDeleteProfile: 'سيتم حذف كل بيانات هذا البروفايل من الجهاز. متأكد؟', profileSwitched: 'تم التبديل إلى {name}',
     // مقارنة الدفعة
-    cohortTitle: 'مقارنة مع الطلاب', cohortIntro: 'مقارنة مجهولة تماماً: بنرفع معدلك التراكمي وساعاتك بدون اسم أو بريد، وبنقارنك بباقي المستخدمين على نفس السلم.',
+    cohortTitle: 'مقارنة مع الطلاب', cohortIntro: 'لو شاركت بنرفع معدلك التراكمي وساعاتك وعدد فصولك واسم جامعتك (لو كاتبه) برقم عشوائي، بدون اسمك أو بريدك، وبنقارنك بباقي المستخدمين على نفس السلم.',
     cohortOptIn: 'شارك في المقارنة المجهولة', cohortNeedLogin: 'سجّل الدخول لتفعيل المقارنة', cohortNoData: 'لسه مفيش بيانات كافية من مستخدمين آخرين', cohortLoading: 'جارٍ التحميل…',
     cohortYou: 'أنت', cohortAvg: 'متوسط المستخدمين', cohortMedian: 'الوسيط', cohortPercentile: 'أعلى من {p}% من المستخدمين', cohortCount: 'عدد المشاركين', cohortTop: 'أعلى 10%', cohortDist: 'توزيع المعدلات',
     // الأدمن
@@ -340,6 +351,17 @@ export const STRINGS = {
     assistant: 'Assistant', assistantHello: 'Hi! Ask me about your GPA, how to reach a target, or how to use the site.',
     assistantPh: 'Type your question…', send: 'Send',
     quick: ['What is my GPA?', 'What do I need to reach 3.5?', 'What should I retake?', 'How do I save my results?'],
+    // 3.0
+    more: 'More', creditsWord: 'credits', semCreditsLabel: 'Semester credits', inputKind: 'Input type', pickGrade: 'Pick',
+    pendingShort: 'no grade yet', pendingNote: '{n} course(s) without a grade yet ({c} credits) — not in the GPA',
+    skyNote: 'Bar width = credit hours, height = grade points. The red line is your GPA: the average height.',
+    skyAllTitle: 'Shape of your record', skyAllNote: 'Each bar is a semester: width is its credits, height its GPA. The red line is your cumulative.',
+    priorAdd: 'I already have a GPA and credits', priorTitle: 'Previous record', priorIntro: 'Finished semesters you do not want to type course by course? Enter your cumulative GPA and credits and they join the calculation.',
+    priorGpa: 'Previous cumulative GPA', priorCredits: 'Credits counted', priorLine: 'Previous record: {gpa} over {credits} credits',
+    priorBad: 'Enter a GPA between 0 and {max} and credits above zero', attendanceLast: 'At the limit — one more absence exceeds it',
+    usePending: 'Use my ungraded courses ({n} credits)',
+    spreadTitle: 'Spreading the target over more semesters ({n} credits each)', spreadTerms: 'Semesters', spreadNeed: 'Average needed in each', spreadNo: 'Not possible — best cumulative {best}',
+    foreignTitle: 'This data belongs to another account', foreignText: 'This device holds data that was synced with a different account. Move it to the current account, or start with an empty record?', foreignEmpty: 'Start empty', foreignMove: 'Move it here',
     nav_schedule: 'Schedule', nav_plan: 'Degree plan', nav_admin: 'Admin',
     scheduleTitle: 'Class timetable', tasksTitle: 'Tasks & deadlines', attendanceTitle: 'Attendance',
     addSlot: 'Add class', editSlot: 'Edit class', slotCourse: 'Course', slotDay: 'Day', slotStart: 'From', slotEnd: 'To', slotRoom: 'Room', slotKind: 'Type', slotTitle: 'Title (if no course)',
@@ -367,7 +389,7 @@ export const STRINGS = {
     planResult: 'Suggested plan', planUnplaced: '{n} course(s) could not be scheduled (undefined or circular prerequisites)', planEta: 'Expected graduation: {term}',
     planMatched: 'Recognized {n} course(s) from your record', planCourseCode: 'Course code (to link with the plan)',
     profilesTitle: 'Profiles', profilesIntro: 'More than one student or program on this device — each profile has its own data and settings.', profileMain: 'Main', addProfile: 'New profile', profileName: 'Profile name', switchProfile: 'Switch', deleteProfile: 'Delete profile', confirmDeleteProfile: 'All data of this profile will be erased from this device. Sure?', profileSwitched: 'Switched to {name}',
-    cohortTitle: 'Compare with students', cohortIntro: 'Fully anonymous: we upload only your CGPA and credits, no name or email, and compare you with other users on the same scale.',
+    cohortTitle: 'Compare with students', cohortIntro: 'If you opt in we upload your cumulative GPA, credits, number of semesters and university (if you filled it in) under a random number, without your name or email, and compare you with other users on the same scale.',
     cohortOptIn: 'Join the anonymous comparison', cohortNeedLogin: 'Sign in to enable the comparison', cohortNoData: 'Not enough data from other users yet', cohortLoading: 'Loading…',
     cohortYou: 'You', cohortAvg: 'Users average', cohortMedian: 'Median', cohortPercentile: 'Higher than {p}% of users', cohortCount: 'Participants', cohortTop: 'Top 10%', cohortDist: 'GPA distribution',
     adminTitle: 'Usage statistics', adminUsers: 'Participating users', adminAvg: 'Average CGPA', adminScales: 'Scales in use', adminUniversities: 'Top universities', adminRecent: 'Active last 7 days', adminDenied: 'This page is for admins only',
